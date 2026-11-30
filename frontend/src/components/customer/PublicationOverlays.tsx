@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Heart, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import type { Book, OrderItem } from '../../types';
 import { Leaves, ProductCover, useBookInput, useMedia, useTurns } from './BookMechanics';
 
@@ -122,6 +122,8 @@ export function DetailBook({
   cart,
   preview,
   count,
+  liked,
+  onToggleLike,
 }: {
   book: Book;
   active: boolean;
@@ -131,6 +133,8 @@ export function DetailBook({
   cart: () => void;
   preview: () => void;
   count: number;
+  liked: boolean;
+  onToggleLike: (book: Book) => void;
 }) {
   const single = useMedia('(max-width: 820px), (max-width: 960px) and (max-height: 480px)');
   const reduced = useMedia('(prefers-reduced-motion:reduce)');
@@ -207,6 +211,15 @@ export function DetailBook({
               <ProductCover src={book.cover_image} title={book.title} />
               <h2>{book.title}</h2>
               {book.authors?.length > 0 && <p>{book.authors.map((a) => a.name).join(', ')}</p>}
+              <button
+                type="button"
+                className="tb-detail-like"
+                aria-label={liked ? `Remove ${book.title} from liked books` : `Add ${book.title} to liked books`}
+                aria-pressed={liked}
+                onClick={() => onToggleLike(book)}
+              >
+                <Heart size={16} fill={liked ? 'currentColor' : 'none'} /> {liked ? 'Liked' : 'Add to liked books'}
+              </button>
             </>
           ) : p <= parts.length ? (
             <>

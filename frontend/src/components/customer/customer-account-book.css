@@ -1,0 +1,249 @@
+.account-book-world {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 12px;
+  overflow: auto;
+  padding: 62px 24px 14px;
+  background: radial-gradient(ellipse at 50% 38%, #fff 0%, #f7f5ef 56%, #eeece6 100%);
+  color: #292622;
+  font: 16px/1.5 'TB Plex', Arial, sans-serif;
+}
+.account-book-world * { box-sizing: border-box; }
+.account-back {
+  position: fixed;
+  top: 14px;
+  left: 24px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid #70223344;
+  border-radius: 999px;
+  background: #fffdfa;
+  color: #702233;
+  cursor: pointer;
+}
+.account-book {
+  position: relative;
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: min(1040px, 90vw);
+  height: min(660px, calc(100dvh - 160px));
+  min-height: 390px;
+  padding: 10px;
+  border: 1px solid #541927;
+  border-radius: 4px;
+  background: #702233;
+  box-shadow: 0 18px 44px #30231938;
+}
+.account-book-spine {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 10px;
+  bottom: 10px;
+  width: 18px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, #b8ad9a99, #f8f5ed77 40%, #82776577);
+  pointer-events: none;
+}
+.account-page,
+.account-page-side {
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(22px, 4vw, 48px);
+  background: #f8f5ed;
+}
+.account-page {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 2px 0 0 2px;
+  box-shadow: inset -7px 0 12px -11px #44382a;
+}
+.account-page-side {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  overflow: auto;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(110deg, #f1ece1, #fbf8f0 16%, #f8f5ed);
+  color: #292622;
+}
+.account-page header,
+.account-page footer {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  gap: 12px;
+  color: #514b42;
+  font-size: 12px;
+}
+.account-page header { border-bottom: 1px solid #d5cbb9; padding-bottom: 10px; }
+.account-page footer { margin-top: auto; border-top: 1px solid #d5cbb9; padding-top: 10px; }
+.account-inline-logout { border: 0; padding: 0; background: transparent; color: #702233; font: 600 12px 'TB Plex', Arial, sans-serif; cursor: pointer; }
+.account-inline-logout:hover { text-decoration: underline; }
+.account-page-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  overflow: auto;
+  padding: 14px 0;
+  scrollbar-color: #c7b9a4 transparent;
+  scrollbar-width: thin;
+}
+.account-page-content > svg,
+.account-page-content form > svg { width: 27px; height: 27px; flex: 0 0 auto; color: #702233; }
+.account-profile-content form { display: flex; flex: 1; min-height: 0; flex-direction: column; justify-content: center; gap: 10px; overflow: auto; }
+.account-page h1,
+.account-page-side h2 {
+  margin: 0;
+  color: #292622;
+  font: 400 clamp(28px, 3.2vw, 43px)/1.12 'TB Baskerville', Georgia, serif;
+  letter-spacing: -.04em;
+}
+.account-page-side h2 { max-width: 11ch; font-size: clamp(30px, 3.5vw, 48px); }
+.account-page p,
+.account-page-side p { max-width: 45ch; margin: 0; color: #514b42; }
+.account-page-side p { max-width: 34ch; }
+.account-page-content > small,
+.account-page-side > small { color: #702233; font-size: 12px; }
+.account-page-content label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: #292622;
+  font-weight: 500;
+}
+.account-page-content input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #b8ad9a;
+  border-radius: 3px;
+  background: #fffdfa;
+  color: #292622;
+  font: inherit;
+}
+.account-page-content input:focus-visible,
+.account-password-toggle:focus-visible { outline: 2px solid #702233; outline-offset: 2px; }
+.account-field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.account-password-control { position: relative; display: flex; align-items: center; }
+.account-password-control input { padding-right: 82px; }
+.account-password-toggle {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: #541927;
+  font: 600 12px 'TB Plex', Arial, sans-serif;
+  cursor: pointer;
+}
+.account-action,
+.account-secondary,
+.account-page-side button,
+.account-page-turns button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 15px;
+  border: 1px solid #702233;
+  border-radius: 3px;
+  background: #702233;
+  color: #fff;
+  font: 500 14px 'TB Plex', Arial, sans-serif;
+  cursor: pointer;
+}
+.account-action:hover,
+.account-page-side button:hover,
+.account-page-turns button:hover:not(:disabled) { background: #541927; }
+.account-actions { display: flex; justify-content: space-between; gap: 10px; }
+.account-secondary { background: transparent; color: #702233; }
+.account-action:disabled,
+.account-page-turns button:disabled { opacity: .48; cursor: not-allowed; }
+.account-error { color: #9c2727 !important; }
+.account-notice { color: #2f6b4f !important; }
+.account-page-turns {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 38px;
+  transform: none;
+  color: #514b42;
+}
+.account-page-turns button { min-height: 38px; background: #662536; }
+.account-order-list,
+.account-liked-list { display: grid; gap: 8px; max-height: 100%; min-height: 0; overflow: auto; }
+.account-order-list article { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid #d5cbb9; }
+.account-order-list span,
+.account-order-list small,
+.account-liked-list small { color: #514b42; font-size: 13px; }
+.account-liked-list button {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 0;
+  border: 0;
+  border-bottom: 1px solid #d5cbb9;
+  background: transparent;
+  color: #292622;
+  text-align: left;
+  cursor: pointer;
+}
+.account-liked-list img,
+.account-liked-list .tb-cover-placeholder { width: 70px; height: 96px; object-fit: contain; filter: drop-shadow(2px 3px 3px #33241935); }
+.account-liked-list button > span { display: grid; gap: 4px; }
+.account-liked-list button strong { color: #292622; font: 400 clamp(16px, 1.45vw, 20px)/1.25 'TB Baskerville', Georgia, serif; }
+.account-spinner { animation: account-spin .8s linear infinite; }
+@keyframes account-spin { to { transform: rotate(360deg); } }
+@media (max-width: 760px) {
+  .account-book-world { gap: 10px; padding: 66px 13px 12px; }
+  .account-back { top: max(12px, env(safe-area-inset-top)); left: 14px; }
+  .account-book { grid-template-columns: minmax(0, 1fr); width: min(540px, 96vw); height: min(680px, calc(100dvh - 98px)); min-height: min(390px, calc(100dvh - 98px)); }
+  .account-book-spine { display: none; }
+  .account-page,
+  .account-page-side { grid-column: 1; padding: clamp(18px, 6vw, 34px); }
+  .account-page { border-radius: 2px; }
+  .account-page-side { display: none; }
+  .account-page-content { justify-content: flex-start; gap: 4px; padding: 6px 0; }
+  .account-page-content input { min-height: 36px; }
+  .account-register-contact > svg { display: none; }
+  .account-page-turns { gap: 8px; white-space: nowrap; }
+  .account-page-turns button { padding: 6px 10px; font-size: 13px; }
+  .account-liked-list button { grid-template-columns: 66px minmax(0, 1fr) 18px; gap: 10px; }
+  .account-liked-list img,
+  .account-liked-list .tb-cover-placeholder { width: 62px; height: 88px; }
+}
+@media (max-height: 620px) and (min-width: 761px) {
+  .account-page,
+  .account-page-side { padding: 18px 24px; }
+  .account-page-content { gap: 7px; padding: 8px 0; }
+  .account-page-content input { min-height: 36px; }
+}

@@ -1,184 +1,151 @@
-import React, { useState } from 'react';
-import { Lock, ShieldCheck, ArrowLeft, ArrowRight, Sparkles, KeyRound, User as UserIcon, Loader2 } from 'lucide-react';
-import { Button } from '../ui/Button';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Lock, Loader2, User as UserIcon } from 'lucide-react';
 import { api } from '../../services/api';
 import { User } from '../../types';
+import './admin-book-entry.css';
 
 interface PortalLoginPageProps {
   onSuccess: (user: User) => void;
   onNavigate: (path: string) => void;
 }
 
-export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({
-  onSuccess,
-  onNavigate,
-}) => {
+export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onNavigate }) => {
+  const scrollRef = useRef<HTMLElement>(null);
+  const bookRef = useRef<HTMLDivElement>(null);
+  const coverRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLParagraphElement>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    let frame = 0;
+    let previousOpen = false;
+    const draw = () => {
+      frame = 0;
+      const section = scrollRef.current;
+      const book = bookRef.current;
+      const cover = coverRef.current;
+      const page = pageRef.current;
+      if (!section || !book || !cover || !page) return;
+      const range = Math.max(1, section.offsetHeight - window.innerHeight);
+      const progress = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 0.5
+        : Math.max(0, Math.min(1, -section.getBoundingClientRect().top / range));
+      const ease = (n: number) => { const p = Math.max(0, Math.min(1, n)); return p * p * (3 - 2 * p); };
+      const open = ease((progress - 0.08) / 0.42);
+      const mobile = window.innerWidth <= 640;
+      const zoom = ease((progress - (mobile ? 0.32 : 0.66)) / (mobile ? 0.26 : 0.3));
+      const pageReveal = ease((progress - 0.13) / 0.18);
+      const width = book.offsetWidth;
+      const height = book.offsetHeight;
+      const spreadFit = Math.min(1, (window.innerWidth * 0.9) / (2 * width));
+      const pageFit = Math.min((window.innerWidth * 0.92) / width, ((window.innerHeight - 90) * 0.9) / height);
+      const openScale = 1 + (spreadFit - 1) * open;
+      const scale = openScale + (Math.max(1, pageFit) - openScale) * zoom;
+      const x = (-openScale * width / 2 * (1 - open)) * (1 - zoom) + (-scale * width / 2) * zoom;
+      book.style.transform = `translate(${x}px, -50%) scale(${scale})`;
+      cover.style.transform = `rotateY(${-170 * open}deg)`;
+      page.style.opacity = String(pageReveal);
+      if (hintRef.current) hintRef.current.style.opacity = String(1 - ease(progress / 0.08));
+      const nextOpen = pageReveal > 0.72;
+      if (nextOpen !== previousOpen) {
+        previousOpen = nextOpen;
+        setIsOpen(nextOpen);
+      }
+    };
+    const requestDraw = () => { if (!frame) frame = window.requestAnimationFrame(draw); };
+    draw();
+    window.addEventListener('scroll', requestDraw, { passive: true });
+    window.addEventListener('resize', requestDraw);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', requestDraw);
+      window.removeEventListener('resize', requestDraw);
+    };
+  }, []);
+
+  const openBook = () => {
+    const section = scrollRef.current;
+    if (!section) return;
+    const range = section.offsetHeight - window.innerHeight;
+    const targetProgress = window.innerWidth <= 640 ? 0.6 : 0.43;
+    window.scrollTo({ top: section.offsetTop + range * targetProgress, behavior: 'smooth' });
+  };
+
+  const handleLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
     if (!identifier.trim() || !password) {
-      setError('Please provide your username/email and password.');
+      setError('Enter your email or username and password to continue.');
       return;
     }
-
     setError('');
     setLoading(true);
     try {
-      const res = await api.login(identifier.trim(), password);
-      onSuccess(res.user);
+      const response = await api.login(identifier.trim(), password);
+      onSuccess(response.user);
     } catch (err: any) {
-      setError(err.message || 'Authentication failed. Please verify your credentials.');
+      setError(err.message || 'We could not verify those details. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="admin-workspace min-h-screen bg-[#FAF8F3] flex flex-col justify-between font-sans text-[#292326]">
-      {/* Top Header Bar */}
-      <header className="px-4 sm:px-6 py-3.5 border-b border-[#EAE3DE] bg-white flex items-center justify-between">
-        <button
-          onClick={() => onNavigate('/')}
-          className="touch-target flex items-center gap-2 text-xs font-semibold text-[#651C32] hover:text-[#431322] transition-colors p-1"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Customer storefront</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-md bg-[#651C32] text-white flex items-center justify-center font-bold text-[10px]">
-            DP
-          </div>
-          <span className="text-xs font-semibold text-[#292326] hidden sm:inline">Dotcom Publications</span>
-        </div>
-      </header>
-
-      {/* Main Login Card */}
-      <main className="flex-1 flex items-center justify-center p-3 sm:p-6">
-        <div className="w-full max-w-md bg-white rounded-lg border border-[#EAE3DE] shadow-none p-6 sm:p-10 space-y-6">
-          {/* Brand Logo & Heading */}
-          <div className="text-center space-y-3">
-            <div className="w-16 h-16 rounded-lg bg-white border border-[#EAE3DE] overflow-hidden shadow-sm p-1 mx-auto">
-              <img
-                src="/logo.jpg"
-                alt="Dotcom Publications"
-                className="w-full h-full object-cover rounded-md"
-              />
-            </div>
-
-            <div>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold tracking-normal mb-2 bg-[#FFF6D9] text-[#651C32] border border-[#F6E7A8]">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#651C32]" />
-                <span>Admin sign in</span>
-              </span>
-
-              <h1 className="font-serif font-bold text-2xl text-[#292326]">
-                Publishing admin
-              </h1>
-              <p className="text-xs text-[#82777A] mt-1 font-light">
-                Sign in with verified administrator credentials to access publishing tools.
-              </p>
-            </div>
-          </div>
-
-          {/* Form */}
-          <form onSubmit={handleLogin} className="space-y-4 pt-1">
-            {/* Username / Email */}
-            <div>
-              <label className="block text-xs font-semibold text-[#292326] mb-1.5">
-                Username or email
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="admin or user@dotcompublications.com"
-                  value={identifier}
-                  onChange={(e) => {
-                    setIdentifier(e.target.value);
-                    setError('');
-                  }}
-                  className="w-full pl-9 pr-4 py-2.5 min-h-[44px] text-xs rounded-md border border-[#EAE3DE] bg-[#FAF8F3] focus:bg-white text-[#292326] focus:outline-none focus:ring-2 focus:ring-[#651C32]"
-                />
-                <UserIcon className="w-4 h-4 text-[#82777A] absolute left-3 top-3.5" />
-              </div>
-            </div>
-
-            {/* Password */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-[#292326]">
-                  Password
-                </label>
-              </div>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    setError('');
-                  }}
-                  className="w-full pl-9 pr-16 py-2.5 min-h-[44px] text-xs rounded-md border border-[#EAE3DE] bg-[#FAF8F3] focus:bg-white text-[#292326] focus:outline-none focus:ring-2 focus:ring-[#651C32]"
-                />
-                <Lock className="w-4 h-4 text-[#82777A] absolute left-3 top-3.5" />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="touch-target absolute right-2 top-1 text-xs font-semibold text-[#82777A] hover:text-[#292326] px-2"
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              {error && (
-                <div className="p-2.5 mt-2 rounded-md bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
-                  {error}
+    <main className="admin-entry-shell" data-mode="unified">
+      <button type="button" onClick={() => onNavigate('/')} className="admin-entry-back">
+        <ArrowLeft size={16} /> Storefront
+      </button>
+      <section ref={scrollRef} className="admin-entry-scroll" aria-label="Account sign-in book">
+        <div className="admin-entry-stage">
+          <div className="admin-entry-book" ref={bookRef}>
+            <div className="admin-entry-pages" aria-hidden="true" />
+            <div className={`admin-entry-inside${isOpen ? ' is-open' : ''}`} ref={pageRef}>
+              <span className="admin-entry-eyebrow">Dotcom Publications</span>
+              <h1>Welcome back</h1>
+              <p className="admin-entry-intro">Sign in to continue to your account.</p>
+              <form onSubmit={handleLogin} className="admin-entry-form">
+                <label htmlFor="admin-identifier">Email or username</label>
+                <div className="admin-entry-input-wrap">
+                  <UserIcon size={15} aria-hidden="true" />
+                  <input id="admin-identifier" type="text" autoComplete="username" required disabled={!isOpen || loading} value={identifier} onChange={(event) => { setIdentifier(event.target.value); setError(''); }} placeholder="you@dotcompublications.com" />
                 </div>
-              )}
+                <label htmlFor="admin-password">Password</label>
+                <div className="admin-entry-input-wrap">
+                  <Lock size={15} aria-hidden="true" />
+                  <input id="admin-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required disabled={!isOpen || loading} value={password} onChange={(event) => { setPassword(event.target.value); setError(''); }} placeholder="Your password" />
+                  <button type="button" className="admin-entry-show" onClick={() => setShowPassword((value) => !value)}>{showPassword ? 'Hide' : 'Show'}</button>
+                </div>
+                {error && <p className="admin-entry-error" role="alert">{error}</p>}
+                <button type="submit" className="admin-entry-submit" disabled={loading || !isOpen}>
+                  {loading ? <><Loader2 className="animate-spin" size={16} /> Checking access…</> : 'Sign in'}
+                </button>
+              </form>
+              <p className="admin-entry-secure">Reader and administrator accounts · Secure sign-in</p>
+              <button type="button" className="admin-entry-register" onClick={() => {
+                const next = new URLSearchParams(window.location.search).get('next');
+                onNavigate(next ? `/register?next=${encodeURIComponent(next)}` : '/register');
+              }}>New here? Create a reader account</button>
             </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              disabled={loading}
-              className="w-full min-h-[44px] flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-[#F6E7A8]" />
-                  <span>Signing in…</span>
-                </>
-              ) : (
-                <>
-                  <KeyRound className="w-4 h-4 text-[#F6E7A8]" />
-                  <span>Sign in to admin</span>
-                </>
-              )}
-            </Button>
-          </form>
-
-          {/* Secure Admin Access Notice */}
-          <div className="pt-4 border-t border-[#EAE3DE] text-center">
-            <p className="text-[11px] text-[#82777A]">
-              Authorized personnel only. All access attempts are logged and monitored.
-            </p>
+            <div className="admin-entry-cover" ref={coverRef}>
+              <div className="admin-entry-cover-front">
+                <span className="admin-entry-cover-mark">DP</span>
+                <span className="admin-entry-cover-name">Dotcom Publications</span>
+                <strong>Sign in</strong>
+                <span className="admin-entry-cover-note">Reader &amp; publishing accounts</span>
+                <button type="button" onClick={openBook} className="admin-entry-open">Scroll to open</button>
+              </div>
+              <div className="admin-entry-cover-back" aria-hidden="true" />
+            </div>
           </div>
+          <p ref={hintRef} className="admin-entry-hint" aria-hidden="true">Scroll to open the book <span /></p>
+          <span className="admin-entry-side-note">READER &amp; PUBLISHER ACCESS</span>
         </div>
-      </main>
-
-      {/* Footer */}
-      <footer className="py-4 text-center text-xs text-[#82777A] border-t border-[#EAE3DE] bg-white">
-        <p>© 2026 Dotcom Publications • All rights reserved</p>
-      </footer>
-    </div>
+      </section>
+    </main>
   );
 };

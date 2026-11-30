@@ -30,6 +30,11 @@ class UserResponse(UserBase):
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    pincode: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -37,6 +42,25 @@ class UserResponse(UserBase):
 class LoginRequest(BaseModel):
     username_or_email: str
     password: str
+
+class CustomerRegisterRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    full_name: str = Field(..., min_length=2, max_length=255)
+    phone: str = Field(..., min_length=8, max_length=30)
+    address: str = Field(..., min_length=4, max_length=500)
+    city: str = Field(..., min_length=2, max_length=120)
+    state: str = Field(..., min_length=2, max_length=120)
+    pincode: str = Field(..., min_length=6, max_length=12)
+    password: str = Field(..., min_length=8, max_length=128)
+
+class CustomerProfileUpdate(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    phone: Optional[str] = Field(None, min_length=8, max_length=30)
+    address: Optional[str] = Field(None, min_length=4, max_length=500)
+    city: Optional[str] = Field(None, min_length=2, max_length=120)
+    state: Optional[str] = Field(None, min_length=2, max_length=120)
+    pincode: Optional[str] = Field(None, min_length=6, max_length=12)
 
 class TokenResponse(BaseModel):
     access_token: str

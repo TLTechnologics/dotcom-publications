@@ -31,6 +31,11 @@ class User(Base):
     username = Column(String(100), unique=True, index=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     full_name = Column(String(255), nullable=False)
+    phone = Column(String(30), nullable=True)
+    address = Column(Text, nullable=True)
+    city = Column(String(120), nullable=True)
+    state = Column(String(120), nullable=True)
+    pincode = Column(String(12), nullable=True)
     # Role: "admin"
     role = Column(String(50), nullable=False, default="admin", index=True)
     is_active = Column(Boolean, default=True, nullable=False)
@@ -228,6 +233,7 @@ class Order(Base):
     payment_method = Column(String(50), default="Cash on Delivery")
     status = Column(String(50), default="Confirmed")  # Confirmed, Processing, Shipped, Delivered, Cancelled
     created_at = Column(DateTime, default=utcnow, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
     # Relationships
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")

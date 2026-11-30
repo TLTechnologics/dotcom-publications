@@ -77,9 +77,22 @@ def serialize_order(order: Order) -> OrderResponse:
         created_at=order.created_at
     )
 
+@router.get("/mine", response_model=List[OrderResponse])
+def get_my_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if current_user.role != "customer":
+        raise HTTPException(status_code=403, detail="Customer account required.")
+    orders = db.query(Order).filter(Order.user_id == current_user.id).order_by(Order.created_at.desc()).all()
+    return [serialize_order(order) for order in orders]
+
 @router.post("", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
-def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
-    """Public customer checkout endpoint: creates order with normalized line items."""
+def create_order(
+    payload: OrderCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create an order for its authenticated customer and keep a purchase history."""
+    if current_user.role != "customer":
+        raise HTTPException(status_code=403, detail="Sign in with a customer account to place an order.")
     if not payload.items:
         raise HTTPException(status_code=400, detail="Cannot place an order with an empty cart.")
     
@@ -90,7 +103,7 @@ def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
     order = Order(
         order_number=order_num,
         customer_name=payload.customer_name.strip(),
-        customer_email=payload.customer_email.strip().lower(),
+        customer_email=current_user.email,
         customer_phone=payload.customer_phone.strip(),
         shipping_address=payload.shipping_address.strip(),
         city=payload.city or "",
@@ -100,7 +113,8 @@ def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
         total_amount=calculated_total,
         payment_method=payload.payment_method,
         status="Confirmed",
-        created_at=datetime.now(timezone.utc)
+        created_at=datetime.now(timezone.utc),
+        user_id=current_user.id,
     )
     db.add(order)
     db.flush()

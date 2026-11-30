@@ -78,6 +78,20 @@
 .tb-title-page p {
   flex-shrink: 0;
 }
+.tb-detail-like {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: #fffdf7;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
 .tb-title-page p {
   font-size: 14px;
 }

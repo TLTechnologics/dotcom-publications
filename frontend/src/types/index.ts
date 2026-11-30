@@ -155,6 +155,11 @@ export interface User {
   created_at: string;
   updated_at?: string;
   last_login?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
 }
 
 export interface DashboardStats {

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useMemo, useEffect, useRef } from 'react';
-import type { Book, Category, LandingPageContent, SiteSettings, OrderItem, Order } from '../../types';
+import type { Book, Category, LandingPageContent, SiteSettings, OrderItem, Order, User } from '../../types';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
@@ -8,6 +8,7 @@ import { Button } from '../ui/Button';
 
 import { EditorialStorefront } from './EditorialStorefront';
 import { DetailBook, OrderClipboard, CheckoutSheet } from './PublicationOverlays';
+import { CustomerAccountBook } from './CustomerAccountBook';
 import './publication-overlays.css';
 
 const InteractiveBookReader = lazy(() => import('../books/InteractiveBookReader').then(module => ({default: module.InteractiveBookReader})));
@@ -25,6 +26,10 @@ interface CustomerStorefrontProps {
   onNavigate: (path: string) => void;
   isAdminLoggedIn?: boolean;
   currentPath?: string;
+  customerUser?: User | null;
+  onCustomerAuthenticated: (user: User) => void;
+  onCustomerProfileUpdated: (user: User) => void;
+  onCustomerLogout: () => void;
 }
 
 // Verified academic catalogue publications
@@ -209,6 +214,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   onNavigate,
   isAdminLoggedIn = false,
   currentPath,
+  customerUser,
+  onCustomerAuthenticated,
+  onCustomerProfileUpdated,
+  onCustomerLogout,
 }) => {
   const toast = useToast();
 
@@ -234,12 +243,21 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       return [];
     }
   });
+  const [likedBookIds, setLikedBookIds] = useState<number[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('dotcom_liked_books') || '[]');
+      return Array.isArray(saved) ? saved.filter((id): id is number => Number.isSafeInteger(id) && id > 0) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const path = currentPath || '/';
   const productPath = path.match(/^\/books\/(\d+)$/);
   const isCartOpen = path === '/cart';
-  const isCheckoutOpen = path === '/checkout';
-  const foreground = !!productPath || isCartOpen || isCheckoutOpen;
+  const isCheckoutRoute = path === '/checkout';
+  const isCheckoutOpen = isCheckoutRoute && customerUser?.role === 'customer';
+  const foreground = !!productPath || isCartOpen || isCheckoutRoute;
   const background = foreground ? history.state?.publicationUnderlay || (productPath ? '/books' : '/') : path;
   const [entryProduct, setEntryProduct] = useState(() =>
     productPath && !matchMedia('(prefers-reduced-motion:reduce)').matches ? path : null,
@@ -272,6 +290,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   }, [foreground]);
 
   const openOverlay = (destination: string, bookId = productId) => {
+    if (destination === '/checkout' && customerUser?.role !== 'customer') {
+      toast.info('Sign in to purchase', 'Your cart is saved. Sign in or register to continue to checkout.');
+      onNavigate('/login?next=%2Fcheckout');
+      return;
+    }
     if (!foreground && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     if (destination === path) return;
     onNavigate(destination);
@@ -302,6 +325,20 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     payment_method: 'Cash on Delivery',
   });
 
+  useEffect(() => {
+    if (!customerUser) return;
+    setCheckoutForm((previous) => ({
+      ...previous,
+      name: previous.name || customerUser.full_name,
+      email: previous.email || customerUser.email,
+      phone: previous.phone || customerUser.phone || '',
+      address: previous.address || customerUser.address || '',
+      city: previous.city || customerUser.city || '',
+      state: previous.state || customerUser.state || '',
+      pincode: previous.pincode || customerUser.pincode || '',
+    }));
+  }, [customerUser?.id, customerUser?.email, customerUser?.full_name, customerUser?.phone, customerUser?.address, customerUser?.city, customerUser?.state, customerUser?.pincode]);
+
   // Save cart to localStorage
   const updateCart = (newCart: CartItem[]) => {
     setCart(newCart);
@@ -310,6 +347,19 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     } catch {
       // ignore
     }
+  };
+
+  const toggleLike = (book: Book) => {
+    const next = likedBookIds.includes(book.id)
+      ? likedBookIds.filter((id) => id !== book.id)
+      : [...likedBookIds, book.id];
+    setLikedBookIds(next);
+    try {
+      localStorage.setItem('dotcom_liked_books', JSON.stringify(next));
+    } catch {
+      // Keep the in-memory list available for this visit.
+    }
+    toast.info(next.includes(book.id) ? 'Saved to liked books' : 'Removed from liked books', book.title);
   };
 
   const addToCart = (book: Book, quantity = 1) => {
@@ -377,6 +427,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   // Handle Checkout Submit
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (customerUser?.role !== 'customer') {
+      onNavigate('/login?next=%2Fcheckout');
+      return;
+    }
     if (!checkoutForm.name || !checkoutForm.phone || !checkoutForm.address) {
       toast.error(
         'Required Information Missing',
@@ -403,8 +457,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     setIsSubmittingOrder(true);
     try {
       const orderPayload = {
-        customer_name: checkoutForm.name,
-        customer_email: checkoutForm.email.trim(),
+        customer_name: checkoutForm.name || customerUser.full_name,
+        customer_email: customerUser.email,
         customer_phone: checkoutForm.phone,
         shipping_address: checkoutForm.address,
         city: checkoutForm.city,
@@ -431,6 +485,26 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       setIsSubmittingOrder(false);
     }
   };
+
+  if (path === '/register' || path === '/profile') {
+    const mode = path === '/register' ? 'register' : 'profile';
+    return (
+      <CustomerAccountBook
+        key={mode}
+        mode={mode}
+        user={customerUser}
+        likedBooks={effectiveBooks.filter((book) => likedBookIds.includes(book.id))}
+        onNavigate={onNavigate}
+        onRegistered={onCustomerAuthenticated}
+        onProfileUpdated={onCustomerProfileUpdated}
+        onLogout={onCustomerLogout}
+      />
+    );
+  }
+
+  if (isCheckoutRoute && !customerUser) {
+    return <div role="status" className="min-h-screen grid place-items-center bg-[#FAF8F3] text-[#514b42]">Taking you to reader sign-in…</div>;
+  }
 
   // Maintenance Mode Guard
   if (siteSettings?.maintenance_mode && !isAdminLoggedIn) {
@@ -475,6 +549,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         onBookDetails={(b) => openOverlay('/books/' + b.id, b.id)}
         cartCount={cartCount}
         onCart={() => openOverlay('/cart')}
+        customerUser={customerUser}
+        likedBookIds={likedBookIds}
+        onToggleLike={toggleLike}
       />
       {selectedBook && (
         <DetailBook
@@ -490,6 +567,8 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           cart={() => openOverlay('/cart')}
           preview={() => setReadingBook(selectedBook)}
           count={cartCount}
+          liked={likedBookIds.includes(selectedBook.id)}
+          onToggleLike={toggleLike}
         />
       )}
       {productPath && !arriving && !selectedBook && (

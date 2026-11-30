@@ -93,6 +93,22 @@ export const api = {
     return { access_token: res.access_token, user: res.user };
   },
 
+  async registerCustomer(data: { full_name: string; email: string; phone: string; address: string; city: string; state: string; pincode: string; password: string }): Promise<User> {
+    const res = await fetchJSON<{ access_token: string; token_type: string; user: User }>(`${API_BASE}/auth/register`, {
+      method: 'POST', body: JSON.stringify(data),
+    });
+    setAuthToken(res.access_token);
+    return res.user;
+  },
+
+  async updateCustomerProfile(data: { full_name: string; email: string; phone?: string; address?: string; city?: string; state?: string; pincode?: string }): Promise<User> {
+    return fetchJSON<User>(`${API_BASE}/auth/me`, { method: 'PUT', body: JSON.stringify(data) });
+  },
+
+  async getCustomerOrders(): Promise<Order[]> {
+    return fetchJSON<Order[]>(`${API_BASE}/orders/mine`);
+  },
+
   async getProfile(): Promise<User> {
     return fetchJSON<User>(`${API_BASE}/auth/me`);
   },

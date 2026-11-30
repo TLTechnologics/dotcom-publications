@@ -7,8 +7,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, Home, Info, Mail, Search, ShoppingBag } from 'lucide-react';
-import type { Book, Category, LandingPageContent, SiteSettings } from '../../types';
+import { ArrowLeft, ArrowRight, BookOpen, Heart, Home, Info, Mail, Search, ShoppingBag, UserRound } from 'lucide-react';
+import type { Book, Category, LandingPageContent, SiteSettings, User } from '../../types';
 import { Leaves, ProductCover, useBookInput, useMedia, useTurns } from './BookMechanics';
 import { AnimatedHeading } from './AnimatedHeading';
 import './textbook.css';
@@ -25,6 +25,9 @@ interface Props {
   onArrived: () => void;
   cartCount: number;
   onCart: () => void;
+  customerUser?: User | null;
+  likedBookIds: number[];
+  onToggleLike: (book: Book) => void;
 }
 const chapters = [
   ['hero', 'Opening spread'],
@@ -58,30 +61,46 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n));
 function PrintedBook({
   book,
   choose,
+  liked,
+  onToggleLike,
   large = false,
 }: {
   book: Book;
   choose: (b: Book) => void;
+  liked: boolean;
+  onToggleLike: (b: Book) => void;
   large?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className={'tb-entry' + (large ? ' large' : '')}
-      onClick={(e) => {
-        e.currentTarget.focus({ preventScroll: true });
-        choose(book);
-      }}
-    >
-      <ProductCover src={book.cover_image} title={book.title} />
-      <span className="tb-entry-copy">
-        <strong>{book.title}</strong>
-        {authors(book) && <small>{authors(book)}</small>}
-        <span className="tb-entry-price">
-          {money(book)} <ArrowRight size={15} />
+    <article className={'tb-entry' + (large ? ' large' : '')}>
+      <button
+        type="button"
+        className="tb-entry-main"
+        onClick={(e) => {
+          e.currentTarget.focus({ preventScroll: true });
+          choose(book);
+        }}
+        aria-label={`View details for ${book.title}`}
+      >
+        <ProductCover src={book.cover_image} title={book.title} />
+        <span className="tb-entry-copy">
+          <strong>{book.title}</strong>
+          {authors(book) && <small>{authors(book)}</small>}
+          <span className="tb-entry-price">
+            {money(book)} <ArrowRight size={15} />
+          </span>
         </span>
-      </span>
-    </button>
+      </button>
+      <button
+        type="button"
+        className="tb-like"
+        aria-label={liked ? `Remove ${book.title} from liked books` : `Add ${book.title} to liked books`}
+        aria-pressed={liked}
+        onClick={() => onToggleLike(book)}
+      >
+        <Heart size={17} fill={liked ? 'currentColor' : 'none'} />
+      </button>
+    </article>
   );
 }
 export function EditorialStorefront({
@@ -96,6 +115,9 @@ export function EditorialStorefront({
   onArrived,
   cartCount,
   onCart,
+  customerUser,
+  likedBookIds,
+  onToggleLike,
 }: Props) {
   const single = useMedia('(max-width: 820px), (max-width: 960px) and (max-height: 480px)');
   const short = useMedia('(max-height: 520px), (max-width: 820px) and (max-height: 665px)');
@@ -277,6 +299,10 @@ export function EditorialStorefront({
       onCart();
       return;
     }
+    if (path === '/login' || path === '/register' || path === '/profile') {
+      onNavigate(path);
+      return;
+    }
     const dest = anchor(path);
     if (currentPath === path) {
       history.replaceState({ ...history.state, publicationPage: { path, offset: 0 } }, '');
@@ -329,6 +355,12 @@ export function EditorialStorefront({
       <ArrowRight size={17} />
     </button>
   );
+  const accountDockItem = {
+    path: customerUser?.role === 'customer' ? '/profile' : '/login',
+    name: customerUser?.role === 'customer' ? 'Profile' : 'Sign in',
+    icon: UserRound,
+  };
+  const navigationDock = [...dock.slice(0, -1), accountDockItem, dock[dock.length - 1]];
   const contact = (
     <address>
       {address && <p>{address}</p>}
@@ -339,7 +371,14 @@ export function EditorialStorefront({
   const rows = (items: Book[], large = false) => (
     <div className="tb-entries">
       {items.map((b) => (
-        <PrintedBook key={b.id} book={b} choose={onBookDetails} large={large} />
+        <PrintedBook
+          key={b.id}
+          book={b}
+          choose={onBookDetails}
+          large={large}
+          liked={likedBookIds.includes(b.id)}
+          onToggleLike={onToggleLike}
+        />
       ))}
     </div>
   );
@@ -372,6 +411,10 @@ export function EditorialStorefront({
                 'Academic textbooks, research monographs and educational resources.'}
             </p>
             {action('Browse academic books', '/books')}
+            <div className="tb-account-actions">
+              <button className="tb-link" onClick={() => onNavigate('/register')}>Create an account <ArrowRight size={17} /></button>
+              <button className="tb-account-signin" onClick={() => onNavigate('/login')}>Sign in</button>
+            </div>
           </div>
         );
       case firstLeaf('featured'):
@@ -716,7 +759,7 @@ export function EditorialStorefront({
           );
         }}
       >
-        {dock.map((d) => (
+        {navigationDock.map((d) => (
           <button
             key={d.path}
             aria-current={pathAt(at) === d.path ? 'page' : undefined}

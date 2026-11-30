@@ -434,8 +434,10 @@
   flex-direction: column;
 }
 .tb-entry {
+  position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
   gap: clamp(10px, 1.5vw, 25px);
   padding: clamp(6px, 1.4vh, 17px) 0;
   text-align: left;
@@ -444,11 +446,70 @@
   max-height: 230px;
   border-bottom: 1px solid var(--rule);
 }
+.tb-entry-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  gap: clamp(10px, 1.5vw, 25px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tb-entry-main:focus-visible,
+.tb-like:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.tb-like {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: clamp(72px, 20%, 135px);
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: #fffdf7e8;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background .18s ease, transform .18s ease;
+}
+.tb-like:hover { transform: translateY(-2px); background: #f8e9e7; }
+.tb-entry.large .tb-like { top: 12px; left: clamp(72px, 26%, 150px); }
 .tb-entry.large {
   max-height: none;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
+}
+.tb-entry.large .tb-entry-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.tb-account-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 3px;
+}
+.tb-account-signin {
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 .tb-cover-image,
 .tb-cover-placeholder {
@@ -782,9 +843,9 @@
   }
   .tb-dock button {
     transform: none;
-    min-width: clamp(45px, 14vw, 65px);
+    min-width: clamp(40px, 13vw, 58px);
     padding: 3px;
-    font-size: 11px;
+    font-size: 10px;
   }
   .tb-entry-copy strong {
     font-size: 19px;

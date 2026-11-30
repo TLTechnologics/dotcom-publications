@@ -24,6 +24,20 @@ except ImportError:
 def run_safe_migrations():
     """Apply non-destructive schema migrations (e.g. adding columns to existing tables)."""
     with engine.connect() as conn:
+        # Add customer contact and shipping details to existing user databases.
+        for col, ctype in [
+            ("phone", "VARCHAR(30)"),
+            ("address", "TEXT"),
+            ("city", "VARCHAR(120)"),
+            ("state", "VARCHAR(120)"),
+            ("pincode", "VARCHAR(12)"),
+        ]:
+            try:
+                conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {ctype}"))
+                conn.commit()
+            except Exception:
+                pass
+
         # Check and add columns to activity_logs
         for col, ctype in [
             ("user_id", "INTEGER"),
@@ -35,6 +49,12 @@ def run_safe_migrations():
                 conn.commit()
             except Exception:
                 pass
+
+        try:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN user_id INTEGER"))
+            conn.commit()
+        except Exception:
+            pass
 
 # Automatically create all relational tables and apply migrations
 try:

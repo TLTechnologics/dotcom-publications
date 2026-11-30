@@ -45,6 +45,11 @@ function getNormalizedPath(): string {
   return p || '/';
 }
 
+function getCustomerReturnPath(fallback = '/profile'): string {
+  const requested = new URLSearchParams(window.location.search).get('next') || fallback;
+  return ['/checkout', '/profile', '/books', '/cart', '/'].includes(requested) ? requested : fallback;
+}
+
 async function getStorefrontCatalogue() {
   const first = await api.getBooks({ limit: 100 });
   const items = [...first.items];
@@ -75,16 +80,17 @@ export function DotcomPlatform() {
   }, []);
 
   const navigate = (path: string) => {
-    const [requestedPath, requestedHash] = path.split('#', 2);
-    const cleanPath = requestedPath.toLowerCase().replace(/\/+$/, '') || '/';
-    const destination = `${cleanPath}${requestedHash ? `#${requestedHash}` : ''}`;
-    if (`${window.location.pathname}${window.location.hash}` !== destination) {
+    const requested = new URL(path, window.location.origin);
+    if (requested.origin !== window.location.origin) return;
+    const cleanPath = requested.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    const destination = `${cleanPath}${requested.search}${requested.hash}`;
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== destination) {
       window.history.pushState({}, '', destination);
     }
     setCurrentPath(cleanPath);
     window.requestAnimationFrame(() => {
-      if (requestedHash) {
-        document.getElementById(decodeURIComponent(requestedHash))?.scrollIntoView({ behavior: 'smooth' });
+      if (requested.hash) {
+        document.getElementById(decodeURIComponent(requested.hash.slice(1)))?.scrollIntoView({ behavior: 'smooth' });
       } else {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -143,9 +149,11 @@ export function DotcomPlatform() {
     currentPath.startsWith('/admin/') ||
     currentPath === '/super-admin' ||
     currentPath.startsWith('/super-admin/');
+  const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'super-admin';
+  const customerUser = currentUser?.role === 'customer' ? currentUser : null;
 
   const loadAllData = async () => {
-    const shouldLoadAdminData = isAdminPath && !!currentUser;
+    const shouldLoadAdminData = isAdminPath && isAdminUser;
     try {
       const [
         statsData,
@@ -190,14 +198,33 @@ export function DotcomPlatform() {
 
   useEffect(() => {
     loadAllData();
-  }, [currentUser, isAdminPath]);
+  }, [currentUser, isAdminPath, isAdminUser]);
 
   // When authenticated, auto-redirect /admin or /super-admin to /admin/dashboard
   useEffect(() => {
-    if (currentUser && (currentPath === '/admin' || currentPath === '/super-admin')) {
+    if (isAdminUser && (currentPath === '/admin' || currentPath === '/super-admin')) {
       navigate('/admin/dashboard');
     }
-  }, [currentUser, currentPath]);
+  }, [isAdminUser, currentPath]);
+
+  useEffect(() => {
+    if (!authChecking && isAdminPath && !isAdminUser) {
+      if (customerUser) {
+        toast.error('Administrator access required', 'Reader accounts cannot open the publishing workspace.');
+        navigate('/');
+      } else {
+        navigate('/login');
+      }
+    }
+    if (isAdminUser && currentPath === '/login') navigate('/admin/dashboard');
+    if (customerUser && currentPath === '/login') navigate(getCustomerReturnPath('/profile'));
+    if (!authChecking && currentPath === '/profile' && !customerUser) {
+      navigate('/login?next=%2Fprofile');
+    }
+    if (!authChecking && currentPath === '/checkout' && !customerUser) {
+      navigate('/login?next=%2Fcheckout');
+    }
+  }, [authChecking, currentPath, customerUser, isAdminPath, isAdminUser]);
 
   // Extract active tab from URL (/admin/:tab)
   const pathSegments = currentPath.split('/').filter(Boolean);
@@ -220,11 +247,38 @@ export function DotcomPlatform() {
     }
   };
 
-  // Login handler
+  // The shared sign-in page sends each account to its permitted area.
   const handleLoginSuccess = (user: User) => {
+    if (user.role === 'admin' || user.role === 'super-admin') {
+      setCurrentUser(user);
+      toast.success('Signed in', 'Welcome back to the publishing workspace.');
+      navigate('/admin/dashboard');
+      return;
+    }
+    if (user.role === 'customer') {
+      setCurrentUser(user);
+      toast.success('Signed in', `Welcome back, ${user.full_name}.`);
+      navigate(getCustomerReturnPath('/profile'));
+      return;
+    }
+    {
+      api.clearAuthToken();
+      toast.error('Account access unavailable', 'This account does not have a supported role.');
+    }
+  };
+
+  const handleCustomerRegistered = (user: User) => {
     setCurrentUser(user);
-    toast.success('Authenticated Successfully', 'Welcome back, Admin.');
-    navigate('/admin/dashboard');
+    toast.success('Reader account created', 'Your saved books and purchase history are ready.');
+  };
+
+  const handleCustomerProfileUpdated = (user: User) => setCurrentUser(user);
+
+  const handleCustomerLogout = () => {
+    api.clearAuthToken();
+    setCurrentUser(null);
+    toast.info('Signed out', 'Your reader account has been signed out.');
+    navigate('/');
   };
 
   // Logout handler
@@ -255,13 +309,8 @@ export function DotcomPlatform() {
       );
     }
 
-    if (!currentUser) {
-      return (
-        <PortalLoginPage
-          onSuccess={handleLoginSuccess}
-          onNavigate={navigate}
-        />
-      );
+    if (!isAdminUser) {
+      return <div role="status" className="min-h-screen grid place-items-center bg-[#FAF8F3] text-[#514b42]">Taking you to shared sign-in…</div>;
     }
 
     return (
@@ -382,6 +431,21 @@ export function DotcomPlatform() {
     );
   }
 
+  if (currentPath === '/login') {
+    if (authChecking || currentUser) {
+      return <div role="status" className="min-h-screen grid place-items-center bg-[#FAF8F3] text-[#514b42]">Opening your account…</div>;
+    }
+    return <PortalLoginPage onSuccess={handleLoginSuccess} onNavigate={navigate} />;
+  }
+
+  if (currentPath === '/profile' && !customerUser) {
+    return authChecking ? (
+      <div role="status" className="min-h-screen grid place-items-center bg-[#FAF8F3]">Checking your reader account…</div>
+    ) : (
+      <div role="status" className="min-h-screen grid place-items-center bg-[#FAF8F3] text-[#514b42]">Taking you to sign-in…</div>
+    );
+  }
+
   // ==========================================
   // ROUTE: Customer Storefront (Default at '/')
   // ==========================================
@@ -393,8 +457,12 @@ export function DotcomPlatform() {
         landingContent={landingContent}
         siteSettings={siteSettings}
         onNavigate={navigate}
-        isAdminLoggedIn={!!currentUser}
+        isAdminLoggedIn={isAdminUser}
         currentPath={currentPath}
+        customerUser={customerUser}
+        onCustomerAuthenticated={handleCustomerRegistered}
+        onCustomerProfileUpdated={handleCustomerProfileUpdated}
+        onCustomerLogout={handleCustomerLogout}
       />
     </React.Suspense>
   );
