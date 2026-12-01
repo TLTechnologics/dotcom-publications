@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Book } from '../../types';
 import { PageFlip } from 'page-flip';
 import { X, ChevronLeft, ChevronRight, ShoppingBag, Bookmark, Hand, Info } from 'lucide-react';
+import { ProductCover } from '../customer/BookMechanics';
 import { Button } from '../ui/Button';
 
 interface InteractiveBookReaderProps {
@@ -61,7 +62,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+      if (event.key === 'ArrowRight' || event.key === 'PageDown' || (event.key === ' ' && !(event.target instanceof HTMLElement && event.target.closest('button, input, a')))) {
         event.preventDefault();
         pageFlipRef.current?.flipNext('bottom');
       } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
@@ -96,7 +97,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
           usePortrait: true,
           startPage: 0,
           drawShadow: true,
-          flippingTime: 850,
+          flippingTime: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 850,
           useMouseEvents: true,
           swipeDistance: 30,
           clickEventForward: true,
@@ -112,7 +113,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
         pageFlipRef.current = pageFlip;
         setIsReady(true);
       } catch (error) {
-        console.warn('Book preview could not be initialized:', error);
+        console.warn('Book description could not be initialized:', error);
       }
     }, 100);
 
@@ -129,15 +130,23 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
     };
   }, [isOpen, book, previewPages]);
 
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (!isOpen || !node) return;
+    node.showModal();
+    return () => node.close();
+  }, [isOpen, book?.id]);
+
   if (!isOpen || !book) return null;
 
-  const authors = book.authors?.map((author) => author.name).join(', ') || 'Dotcom Publications';
+  const authors = book.authors?.map((author) => author.name).join(', ') || '';
   const discountPercent = book.mrp > book.selling_price
     ? Math.round(((book.mrp - book.selling_price) / book.mrp) * 100)
     : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#292326] select-none animate-in fade-in duration-200">
+    <dialog ref={dialog} aria-label="Book description" onCancel={event => { event.preventDefault(); onClose(); }} className="m-0 max-w-none max-h-none w-screen h-screen fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#292326] select-none animate-in fade-in duration-200">
       <div className="absolute top-3 left-4 right-4 flex items-center justify-between text-white z-40">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-white overflow-hidden p-0.5 border border-[#F6E7A8]/50 shadow-md shrink-0">
@@ -145,7 +154,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
           </div>
           <div className="hidden sm:block">
             <span className="font-serif font-bold text-sm tracking-tight block text-[#FFF6D9]">Dotcom Publications</span>
-            <span className="text-[10px] text-[#EED97A] uppercase tracking-wider block font-semibold">Book preview</span>
+            <span className="text-[10px] text-[#EED97A] uppercase tracking-wider block font-semibold">Book description</span>
           </div>
         </div>
 
@@ -191,14 +200,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
               <span className="w-1.5 h-6 bg-[#EED97A]/40 rounded-full" />
             </div>
             <div className="absolute inset-0 pl-8 sm:pl-10 overflow-hidden bg-[#181716] flex flex-col justify-between p-6">
-              {book.cover_image ? (
-                <img src={book.cover_image} alt={`Cover of ${book.title}`} className="absolute inset-0 w-full h-full object-cover pl-8 sm:pl-10 pointer-events-none" />
-              ) : (
-                <div className="absolute inset-0 bg-[#181716] flex flex-col justify-between p-6 pl-12 text-white">
-                  <div><span className="text-[10px] uppercase font-bold tracking-widest text-[#EED97A] block">Dotcom Publications</span><h2 className="font-serif font-bold text-xl sm:text-2xl mt-4 leading-tight text-[#FAF9F5]">{book.title}</h2>{book.subtitle && <p className="text-xs text-stone-300 italic mt-2">{book.subtitle}</p>}</div>
-                  <div className="pt-4 border-t border-[#EED97A]/30"><p className="text-xs text-[#EED97A] font-semibold">{authors}</p></div>
-                </div>
-              )}
+              <ProductCover src={book.cover_image} title={book.title} />
               <div className="absolute inset-0 bg-gradient-to-tr from-black/40 via-transparent to-white/15 pointer-events-none" />
               <div className="absolute bottom-4 right-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#181716] border border-[#EED97A]/60 text-white shadow-xl pointer-events-none animate-corner-hint"><Hand className="w-3.5 h-3.5 text-[#EED97A]" /><span className="text-[11px] font-bold text-[#EED97A]">Drag corner to flip</span></div>
             </div>
@@ -206,12 +208,12 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
 
           <div className="st-page book-paper-texture p-6 sm:p-8 flex flex-col justify-between text-[#292326] relative" data-density="soft">
             <div className="absolute top-0 bottom-0 right-0 w-16 page-spine-shadow-right pointer-events-none" />
-            <div className="border-b border-stone-300/80 pb-2 flex items-center justify-between text-[10px] text-[#82777A] uppercase tracking-wider font-semibold"><span>Dotcom Publications</span><span>Book preview</span></div>
+            <div className="border-b border-stone-300/80 pb-2 flex items-center justify-between text-[10px] text-[#82777A] uppercase tracking-wider font-semibold"><span>Dotcom Publications</span><span>Book description</span></div>
             <div className="space-y-4 my-auto">
               <span className="text-[10px] uppercase font-bold tracking-widest text-[#181716] block">{book.category_name || book.subject || 'Selected publication'}</span>
               <h2 className="font-serif font-bold text-base sm:text-lg text-[#181716] leading-tight">{book.title}</h2>
               {book.subtitle && <p className="text-xs text-[#736B5E] italic">{book.subtitle}</p>}
-              <p className="text-xs text-[#736B5E] italic">By {authors}</p>
+              <p className="text-xs text-[#736B5E] italic">{authors ? 'By ' + authors : 'Byline unavailable'}</p>
               <div className="space-y-1.5 pt-3 border-t border-stone-200 text-[11px] text-[#181716]">
                 {book.publisher_name && <div className="flex justify-between gap-2"><span className="text-[#736B5E]">Publisher</span><span className="font-semibold text-right">{book.publisher_name}</span></div>}
                 {book.isbn && <div className="flex justify-between gap-2"><span className="text-[#736B5E]">ISBN</span><span className="font-mono">{book.isbn}</span></div>}
@@ -219,7 +221,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
                 {book.pages && <div className="flex justify-between gap-2"><span className="text-[#736B5E]">Pages</span><span>{book.pages}</span></div>}
                 {book.book_format && <div className="flex justify-between gap-2"><span className="text-[#736B5E]">Format</span><span className="text-right">{book.book_format}</span></div>}
               </div>
-              <p className="p-2.5 rounded-lg bg-[#FAF9F5] border border-stone-200 text-[10px] text-stone-600 leading-relaxed">Read a short preview, then add the complete book to your cart to purchase it.</p>
+              <p className="p-2.5 rounded-lg bg-[#FAF9F5] border border-stone-200 text-[10px] text-stone-600 leading-relaxed">Publisher description. A chapter excerpt is currently unavailable.</p>
             </div>
             <div className="text-center text-[10px] font-mono text-stone-400 border-t border-stone-200 pt-2">— Book details —</div>
           </div>
@@ -241,7 +243,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
             <div className="border-b border-stone-300/80 pb-2 flex items-center justify-between text-[10px] text-[#736B5E] uppercase tracking-wider font-semibold"><span>Preview complete</span><span>Continue with the book</span></div>
             <div className="my-auto text-center space-y-3.5 py-4">
               <div className="w-12 h-12 rounded-full bg-[#FAF2BA] text-[#181716] border border-[#EED97A] flex items-center justify-center mx-auto shadow-sm"><Bookmark className="w-6 h-6 text-[#181716]" /></div>
-              <div><span className="text-[10px] uppercase font-bold tracking-widest text-[#736B5E] block">End of free preview</span><h3 className="font-serif font-bold text-lg sm:text-xl text-[#181716] mt-1">Continue with the complete book</h3><p className="text-xs text-[#736B5E] mt-1 max-w-xs mx-auto">Add it to your cart to purchase the full printed edition.</p></div>
+              <div><span className="text-[10px] uppercase font-bold tracking-widest text-[#736B5E] block">End of description</span><h3 className="font-serif font-bold text-lg sm:text-xl text-[#181716] mt-1">Continue with the complete book</h3><p className="text-xs text-[#736B5E] mt-1 max-w-xs mx-auto">Add it to your cart to purchase the full printed edition.</p></div>
               <div className="p-3 bg-white rounded-xl border border-stone-200 max-w-xs mx-auto shadow-xs">
                 <div className="flex items-center justify-center gap-2"><span className="font-serif font-bold text-xl text-[#181716]">₹{book.selling_price.toLocaleString('en-IN')}</span>{book.mrp > book.selling_price && <span className="text-xs text-[#736B5E] line-through">₹{book.mrp.toLocaleString('en-IN')}</span>}{discountPercent > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FAF2BA] text-[#181716] border border-[#EED97A]">{discountPercent}% OFF</span>}</div>
                 <span className="text-[10px] text-[#3A754E] font-semibold block mt-0.5">{book.availability_status === 'out_of_stock' ? 'Currently out of stock' : book.availability_status === 'pre_order' ? 'Available for pre-order' : 'Available to order'}</span>
@@ -260,6 +262,6 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
 
       <div className="absolute bottom-3 left-0 right-0 text-center text-[11px] text-stone-400 hidden sm:block pointer-events-none">Drag a page corner or swipe left/right to turn · Press <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-white font-mono text-[10px]">Esc</kbd> to close</div>
       {!isReady && <span className="sr-only">Loading book preview</span>}
-    </div>
+    </dialog>
   );
 };

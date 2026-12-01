@@ -138,7 +138,7 @@ export function DetailBook({
 }) {
   const single = useMedia('(max-width: 820px), (max-width: 960px) and (max-height: 480px)');
   const reduced = useMedia('(prefers-reduced-motion:reduce)');
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(reduced);
   const [quantity, setQuantity] = useState(1);
   const description = [book.short_description, book.full_description]
     .filter((v, i, a) => v?.trim() && a.indexOf(v) === i)
@@ -147,7 +147,7 @@ export function DetailBook({
   const [parts, setParts] = useState<string[]>([]);
   const area = useRef<HTMLDivElement>(null);
   const specifications = [
-    ['ISBN', book.isbn],
+    ['ISBN', book.isbn && book.isbn.toLowerCase() !== 'pending' ? book.isbn : 'Unavailable'],
     ['Edition', book.edition],
     ['Year', book.publication_year],
     ['Publisher', book.publisher_name],
@@ -210,7 +210,7 @@ export function DetailBook({
             <>
               <ProductCover src={book.cover_image} title={book.title} />
               <h2>{book.title}</h2>
-              {book.authors?.length > 0 && <p>{book.authors.map((a) => a.name).join(', ')}</p>}
+              <p>{book.authors?.length ? book.authors.map((a) => a.name).join(', ') : 'Byline unavailable'}</p>
               <button
                 type="button"
                 className="tb-detail-like"
@@ -242,7 +242,7 @@ export function DetailBook({
             <>
               <h3>{book.title}</h3>
               <button className="tb-link" onClick={preview}>
-                Read preview <ArrowRight size={15} />
+                View description <ArrowRight size={15} />
               </button>
             </>
           )}
@@ -285,7 +285,7 @@ export function DetailBook({
             <ArrowLeft size={17} />
           </button>
           <button onClick={preview} className="tb-preview">
-            Read preview
+            View description
           </button>
           <button
             className="tb-arrow"
@@ -312,11 +312,11 @@ export function DetailBook({
             Qty
             <input
               type="number"
-              min="1"
+              max="99" min="1"
               step="1"
               aria-label="Purchase quantity"
               value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+              onChange={(e) => setQuantity(Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
             />
           </label>
           <button className="tb-outline" disabled={!selectable} onClick={() => add(quantity)}>
@@ -325,7 +325,7 @@ export function DetailBook({
           <button className="tb-button" disabled={!selectable} onClick={() => buy(quantity)}>
             Buy now
           </button>
-          <button className="tb-mini-cart" aria-label={'Open cart, ' + count + ' items'} onClick={cart}>
+          <button className="tb-mini-cart" aria-label={'Open cart, ' + count + (count === 1 ? ' item' : ' items')} onClick={cart}>
             <ShoppingBag size={17} />
             {count}
           </button>
@@ -349,6 +349,7 @@ export function OrderClipboard({
   browse: () => void;
   close: () => void;
 }) {
+  const copies = items.reduce((sum, item) => sum + item.quantity, 0);
   const total = items.reduce((n, i) => n + i.price * i.quantity, 0);
   const discount = items.reduce((n, i) => n + Math.max(0, (i.mrp ?? i.price) - i.price) * i.quantity, 0);
   return (
@@ -358,7 +359,7 @@ export function OrderClipboard({
         <header>
           <small>Dotcom Publications</small>
           <h2>Order sheet</h2>
-          <small>{items.reduce((sum, i) => sum + i.quantity, 0)} items</small>
+          <small>{copies} {copies === 1 ? 'item' : 'items'}</small>
         </header>
         {items.length ? (
           <>

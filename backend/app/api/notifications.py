@@ -4,12 +4,12 @@ from sqlalchemy.orm import Session
 
 try:
     from backend.app.core.database import get_db
-    from backend.app.core.deps import get_current_user
+    from backend.app.core.deps import require_admin
     from backend.app.models.models import Notification, User
     from backend.app.schemas.schemas import NotificationResponse
 except ImportError:
     from app.core.database import get_db
-    from app.core.deps import get_current_user
+    from app.core.deps import require_admin
     from app.models.models import Notification, User
     from app.schemas.schemas import NotificationResponse
 
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 @router.get("", response_model=List[NotificationResponse])
 def get_notifications(
     limit: int = 20,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Retrieve recent notifications for the logged in administrator."""
@@ -27,7 +27,7 @@ def get_notifications(
 @router.patch("/{notification_id}/read", response_model=NotificationResponse)
 def mark_notification_read(
     notification_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Mark a specific notification as read."""
@@ -41,7 +41,7 @@ def mark_notification_read(
 
 @router.post("/mark-all-read")
 def mark_all_notifications_read(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Mark all unread notifications as read."""

@@ -268,9 +268,13 @@ export function Leaves({
   );
 }
 
+export function usableCover(src?: string | null) {
+  return src && !/placeholder|placehold\.co|unsplash\.com|\/covers\/computational-mathematics\.(jpg|webp)/i.test(src);
+}
+
 export function ProductCover({ src, title }: { src?: string | null; title: string }) {
   const [bad, setBad] = useState('');
-  return src && bad !== src ? (
+  return src && usableCover(src) && bad !== src ? (
     <img
       className="tb-cover-image"
       src={src}
@@ -280,7 +284,7 @@ export function ProductCover({ src, title }: { src?: string | null; title: strin
     />
   ) : (
     <div className="tb-cover-placeholder" aria-label={'Cover unavailable for ' + title}>
-      <span>{title}</span>
+      <span>Cover unavailable</span>
     </div>
   );
 }

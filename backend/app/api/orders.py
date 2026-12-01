@@ -1,12 +1,16 @@
 import json
 import uuid
+import hashlib
+from decimal import Decimal
+from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import IntegrityError
 import csv
 import io
 from typing import List, Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Response
-from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import or_, func, case
 from pydantic import BaseModel
 
 try:
@@ -34,6 +38,7 @@ ALLOWED_TRANSITIONS = {
 }
 
 class OrderStatusUpdate(BaseModel):
+    expected_status: str
     status: str
 
 def serialize_order(order: Order) -> OrderResponse:
@@ -81,7 +86,7 @@ def serialize_order(order: Order) -> OrderResponse:
 def get_my_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user.role != "customer":
         raise HTTPException(status_code=403, detail="Customer account required.")
-    orders = db.query(Order).filter(Order.user_id == current_user.id).order_by(Order.created_at.desc()).all()
+    orders = db.query(Order).options(selectinload(Order.items)).filter(Order.user_id == current_user.id).order_by(Order.created_at.desc()).all()
     return [serialize_order(order) for order in orders]
 
 @router.post("", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
@@ -93,15 +98,51 @@ def create_order(
     """Create an order for its authenticated customer and keep a purchase history."""
     if current_user.role != "customer":
         raise HTTPException(status_code=403, detail="Sign in with a customer account to place an order.")
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="Cannot place an order with an empty cart.")
-    
-    order_num = f"DCP-2026-{uuid.uuid4().hex[:6].upper()}"
-    items_serialized = json.dumps([item.dict() for item in payload.items])
-    calculated_total = payload.total_amount if payload.total_amount is not None else sum(it.price * it.quantity for it in payload.items)
-    
+    key = str(payload.checkout_key)
+    fingerprint = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
+
+    def replay():
+        existing = db.query(Order).filter_by(user_id=current_user.id, checkout_key=key).first()
+        if existing and existing.request_hash != fingerprint:
+            raise HTTPException(409, "Checkout details changed. Review the cart and confirm again.")
+        return serialize_order(existing) if existing else None
+
+    previous = replay()
+    if previous:
+        return previous
+    ids = [item.book_id for item in payload.items]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "Each title must appear once in the cart.")
+    books = {b.id: b for b in db.query(Book).filter(Book.id.in_(ids), Book.is_draft.is_(False))
+             .order_by(Book.id).with_for_update().all()}
+    lines = []
+    calculated_total = Decimal("0.00")
+    changed = False
+    for item in payload.items:
+        book = books.get(item.book_id)
+        if not book or book.availability_status not in {"in_stock", "pre_order"}:
+            raise HTTPException(409, f"Cart title #{item.book_id} is unavailable. Remove it before confirming.")
+        if book.currency != "INR" or book.selling_price < 0:
+            raise HTTPException(409, "Pricing unavailable. Please contact the publisher.")
+        price = book.selling_price
+        changed |= item.title is not None and item.title != book.title
+        changed |= item.price is not None and item.price != price
+        changed |= (item.availability_status or "in_stock") != book.availability_status
+        lines.append(dict(book_id=book.id, title=book.title, price=price, quantity=item.quantity,
+                          cover_image=book.cover_image))
+        calculated_total += price * item.quantity
+    if changed or (payload.total_amount is not None and payload.total_amount != calculated_total):
+        raise HTTPException(409, {"message": "Catalogue details changed. Review your updated cart and confirm again.",
+                                  "updates": [{"book_id": i, "title": b.title, "cover_image": b.cover_image, "mrp": float(b.mrp), "price": float(b.selling_price),
+                                               "availability_status": b.availability_status} for i, b in books.items()]})
+    if calculated_total > Decimal("99999999.99"):
+        raise HTTPException(422, "Order exceeds the supported total.")
+    order_num = f"DCP-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex.upper()}"
+    items_serialized = json.dumps([{**line, "price": float(line["price"])} for line in lines])
     order = Order(
         order_number=order_num,
+        checkout_key=key,
+        request_hash=fingerprint,
         customer_name=payload.customer_name.strip(),
         customer_email=current_user.email,
         customer_phone=payload.customer_phone.strip(),
@@ -117,19 +158,16 @@ def create_order(
         user_id=current_user.id,
     )
     db.add(order)
-    db.flush()
-
-    # Create normalized order line items
-    for item in payload.items:
-        order_item = OrderItem(
-            order_id=order.id,
-            book_id=item.book_id if item.book_id and item.book_id > 0 else None,
-            title=item.title,
-            price=item.price,
-            quantity=item.quantity,
-            cover_image=item.cover_image
-        )
-        db.add(order_item)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        previous = replay()
+        if previous:
+            return previous
+        raise
+    for line in lines:
+        db.add(OrderItem(order_id=order.id, **line))
 
     # Activity log
     log = ActivityLog(
@@ -137,14 +175,14 @@ def create_order(
         entity_type="order",
         entity_id=order.id,
         entity_name=order_num,
-        description=f"New book order placed by {payload.customer_name} ({len(payload.items)} items, ₹{payload.total_amount:.2f})"
+        description=f"New book order placed by {payload.customer_name} ({len(payload.items)} items, ₹{calculated_total:.2f})"
     )
     db.add(log)
 
     # Trigger admin notification
     notif = Notification(
         title=f"New Order #{order_num}",
-        message=f"Received order from {payload.customer_name} for ₹{payload.total_amount:.2f}.",
+        message=f"Received order from {payload.customer_name} for ₹{calculated_total:.2f}.",
         type="order",
         link="/admin/orders"
     )
@@ -154,16 +192,7 @@ def create_order(
     db.refresh(order)
     return serialize_order(order)
 
-@router.get("", response_model=PaginatedOrdersResponse)
-def get_orders(
-    search: Optional[str] = None,
-    status_filter: Optional[str] = Query(None, alias="status"),
-    page: int = Query(1, ge=1),
-    limit: int = Query(20, ge=1, le=100),
-    current_admin: User = Depends(require_order_manager),
-    db: Session = Depends(get_db)
-):
-    """Retrieve paginated customer book orders (Authorized administrators only)."""
+def filtered_orders(db, search, status_filter):
     query = db.query(Order)
     if search:
         search_filter = f"%{search.strip()}%"
@@ -179,13 +208,31 @@ def get_orders(
     if status_filter and status_filter != "all":
         query = query.filter(Order.status == status_filter)
 
+    return query
+
+@router.get("", response_model=PaginatedOrdersResponse)
+def get_orders(
+    search: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    current_admin: User = Depends(require_order_manager),
+    db: Session = Depends(get_db)
+):
+    """Retrieve paginated customer book orders (Authorized administrators only)."""
+    query = filtered_orders(db, search, status_filter)
+    revenue, active, delivered = query.with_entities(
+        func.sum(case((Order.status != "Cancelled", Order.total_amount), else_=0)),
+        func.count(case((Order.status.in_(["Confirmed", "Processing", "Shipped"]), 1))),
+        func.count(case((Order.status == "Delivered", 1))),
+    ).one()
     total = query.count()
     offset = (page - 1) * limit
-    orders = query.order_by(Order.created_at.desc()).offset(offset).limit(limit).all()
+    orders = query.options(selectinload(Order.items)).order_by(Order.created_at.desc(), Order.id.desc()).offset(offset).limit(limit).all()
 
     return PaginatedOrdersResponse(
         items=[serialize_order(o) for o in orders],
-        total=total,
+        total=total, revenue=revenue or 0, active=active, delivered=delivered,
         page=page,
         limit=limit,
         pages=(total + limit - 1) // limit if total > 0 else 1
@@ -193,43 +240,38 @@ def get_orders(
 
 @router.get("/export/csv")
 def export_orders_csv(
+    search: Optional[str] = None,
     status_filter: Optional[str] = Query(None, alias="status"),
     current_admin: User = Depends(require_order_manager),
     db: Session = Depends(get_db)
 ):
     """Export orders to a downloadable CSV spreadsheet."""
-    query = db.query(Order)
-    if status_filter and status_filter != "all":
-        query = query.filter(Order.status == status_filter)
-    orders = query.order_by(Order.created_at.desc()).all()
+    orders = filtered_orders(db, search, status_filter).order_by(Order.created_at.desc(), Order.id.desc())
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow([
-        "Order Number", "Date", "Customer Name", "Email", "Phone",
-        "Shipping Address", "City", "State", "Pincode", "Total Amount (INR)",
-        "Payment Method", "Status"
-    ])
+    def safe_cell(value):
+        if isinstance(value, str) and (value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n"))):
+            return "'" + value
+        return value
 
-    for o in orders:
-        writer.writerow([
-            o.order_number,
-            o.created_at.strftime("%Y-%m-%d %H:%M:%S") if o.created_at else "",
-            o.customer_name,
-            o.customer_email,
-            o.customer_phone,
-            o.shipping_address,
-            o.city,
-            o.state,
-            o.pincode,
-            f"{float(o.total_amount):.2f}",
-            o.payment_method,
-            o.status
-        ])
+    def rows():
+        yield ["Order Number", "Date", "Customer Name", "Email", "Phone", "Shipping Address",
+               "City", "State", "Pincode", "Total Amount (INR)", "Payment Method", "Status"]
+        for order in orders.yield_per(500):
+            yield [order.order_number, order.created_at.strftime("%Y-%m-%d %H:%M:%S"), order.customer_name,
+                   order.customer_email, order.customer_phone, order.shipping_address, order.city, order.state,
+                   order.pincode, f"{order.total_amount:.2f}", order.payment_method, order.status]
 
-    csv_data = output.getvalue()
-    return Response(
-        content=csv_data,
+    def stream():
+        output = io.StringIO()
+        writer = csv.writer(output)
+        for row in rows():
+            writer.writerow(safe_cell(value) for value in row)
+            yield output.getvalue()
+            output.seek(0)
+            output.truncate()
+
+    return StreamingResponse(
+        stream(),
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=dotcom_orders_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"}
     )
@@ -266,15 +308,21 @@ def update_order_status(
         )
 
     # Validate transition
+    if order.status == new_status:
+        return serialize_order(order)
+    if order.status != payload.expected_status:
+        raise HTTPException(409, "Order status changed. Refresh orders before updating.")
     allowed = ALLOWED_TRANSITIONS.get(order.status, set())
-    if new_status != order.status and new_status not in allowed and current_admin.role not in ["admin", "super-admin"]:
+    if new_status != order.status and new_status not in allowed:
         raise HTTPException(
             status_code=400,
             detail=f"Cannot transition order from '{order.status}' to '{new_status}'. Allowed transitions: {', '.join(allowed) or 'None'}"
         )
 
     prev_status = order.status
-    order.status = new_status
+    if db.query(Order).filter_by(id=order.id, status=prev_status).update({"status": new_status}) != 1:
+        db.rollback()
+        raise HTTPException(409, "Order status changed. Refresh orders before updating.")
     
     log = ActivityLog(
         user_id=current_admin.id,

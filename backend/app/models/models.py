@@ -41,6 +41,7 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    session_version = Column(Integer, nullable=False, server_default="0")
     last_login = Column(DateTime, nullable=True)
 
     # Relationships
@@ -89,7 +90,7 @@ class Category(Base):
     created_at = Column(DateTime, default=utcnow)
 
     # Relationships
-    subcategories = relationship("Category", backref="parent", remote_side=[id])
+    parent = relationship("Category", backref="subcategories", remote_side=[id])
     books = relationship("Book", foreign_keys="[Book.category_id]", back_populates="category")
 
 class Book(Base):
@@ -117,8 +118,8 @@ class Book(Base):
     subcategory_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
 
     # Pricing (Numeric 10,2 for accurate currency calculation)
-    selling_price = Column(Numeric(10, 2, asdecimal=False), nullable=False, default=0.0)
-    mrp = Column(Numeric(10, 2, asdecimal=False), nullable=False, default=0.0)
+    selling_price = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
+    mrp = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
     currency = Column(String(10), default="INR")
 
     # Publishing Options
@@ -136,6 +137,11 @@ class Book(Base):
     publisher = relationship("Publisher", back_populates="books")
     category = relationship("Category", foreign_keys=[category_id], back_populates="books")
     subcategory = relationship("Category", foreign_keys=[subcategory_id])
+
+class ReaderLike(Base):
+    __tablename__ = "reader_likes"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    book_id = Column(Integer, ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
 
 class Media(Base):
     __tablename__ = "media"
@@ -208,7 +214,7 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
     book_id = Column(Integer, ForeignKey("books.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(300), nullable=False)
-    price = Column(Numeric(10, 2, asdecimal=False), nullable=False, default=0.0)
+    price = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
     quantity = Column(Integer, nullable=False, default=1)
     cover_image = Column(Text, nullable=True)
 
@@ -220,6 +226,8 @@ class Order(Base):
     __tablename__ = "orders"
 
     id = Column(Integer, primary_key=True, index=True)
+    checkout_key = Column(String(36), nullable=True)
+    request_hash = Column(String(64), nullable=True)
     order_number = Column(String(50), unique=True, index=True, nullable=False)
     customer_name = Column(String(255), nullable=False)
     customer_email = Column(String(255), nullable=False)
@@ -229,7 +237,7 @@ class Order(Base):
     state = Column(String(100), nullable=True)
     pincode = Column(String(20), nullable=True)
     items_json = Column(Text, nullable=False)  # JSON serialized list of books ordered (for archival snapshot)
-    total_amount = Column(Numeric(10, 2, asdecimal=False), nullable=False, default=0.0)
+    total_amount = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
     payment_method = Column(String(50), default="Cash on Delivery")
     status = Column(String(50), default="Confirmed")  # Confirmed, Processing, Shipped, Delivered, Cancelled
     created_at = Column(DateTime, default=utcnow, index=True)

@@ -1,5 +1,9 @@
 from typing import Optional, List, Dict, Any
 from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+from pydantic import ConfigDict
 from pydantic import BaseModel, Field
 
 # ----------------- User & Authentication Schemas -----------------
@@ -17,7 +21,6 @@ class UserUpdate(BaseModel):
     email: Optional[str] = None
     username: Optional[str] = None
     full_name: Optional[str] = None
-    role: Optional[str] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
 
@@ -46,11 +49,11 @@ class LoginRequest(BaseModel):
 class CustomerRegisterRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=255)
     full_name: str = Field(..., min_length=2, max_length=255)
-    phone: str = Field(..., min_length=8, max_length=30)
-    address: str = Field(..., min_length=4, max_length=500)
-    city: str = Field(..., min_length=2, max_length=120)
-    state: str = Field(..., min_length=2, max_length=120)
-    pincode: str = Field(..., min_length=6, max_length=12)
+    phone: Optional[str] = Field(None, min_length=8, max_length=30)
+    address: Optional[str] = Field(None, min_length=4, max_length=500)
+    city: Optional[str] = Field(None, min_length=2, max_length=120)
+    state: Optional[str] = Field(None, min_length=2, max_length=120)
+    pincode: Optional[str] = Field(None, min_length=6, max_length=12)
     password: str = Field(..., min_length=8, max_length=128)
 
 class CustomerProfileUpdate(BaseModel):
@@ -329,17 +332,25 @@ class OrderItemBrief(BaseModel):
     class Config:
         from_attributes = True
 
+class CheckoutItem(BaseModel):
+    title: Optional[str] = None
+    book_id: int = Field(gt=0, strict=True)
+    quantity: int = Field(ge=1, le=99, strict=True)
+    price: Optional[Decimal] = Field(None, ge=0)
+    availability_status: Optional[str] = None
+
 class OrderCreate(BaseModel):
-    customer_name: str = Field(..., min_length=1, max_length=255)
-    customer_email: str = Field(..., min_length=3, max_length=255)
-    customer_phone: str = Field(..., min_length=5, max_length=50)
-    shipping_address: str = Field(..., min_length=5)
-    city: Optional[str] = None
-    state: Optional[str] = None
-    pincode: Optional[str] = None
-    items: List[OrderItemBrief]
-    total_amount: Optional[float] = None
-    payment_method: str = "Cash on Delivery"
+    model_config = ConfigDict(str_strip_whitespace=True)
+    checkout_key: UUID
+    customer_name: str = Field(min_length=1, max_length=255)
+    customer_phone: str = Field(pattern=r"^\+?[0-9][0-9 ()-]{6,18}[0-9]$")
+    shipping_address: str = Field(min_length=5, max_length=500)
+    city: str = Field(min_length=1, max_length=100)
+    state: str = Field(min_length=1, max_length=100)
+    pincode: str = Field(pattern=r"^[1-9][0-9]{5}$")
+    items: List[CheckoutItem] = Field(min_length=1, max_length=100)
+    total_amount: Optional[Decimal] = Field(None, ge=0)
+    payment_method: Literal["Cash on Delivery", "UPI on Delivery"] = "Cash on Delivery"
 
 class OrderResponse(BaseModel):
     id: int
@@ -362,6 +373,9 @@ class OrderResponse(BaseModel):
         from_attributes = True
 
 class PaginatedOrdersResponse(BaseModel):
+    revenue: float
+    active: int
+    delivered: int
     items: List[OrderResponse]
     total: int
     page: int
@@ -402,8 +416,16 @@ class DashboardStats(BaseModel):
     featured_books: List[BookResponse] = []
     recent_activity: List[ActivityLogResponse] = []
 
+class RecentOrder(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    order_number: str
+    status: str
+    total_amount: float
+    created_at: datetime
+
 class DashboardAnalytics(BaseModel):
     monthly_revenue: List[MonthlyRevenueItem] = []
     order_status_distribution: List[OrderStatusCount] = []
     top_selling_books: List[TopSellingBook] = []
-    recent_orders: List[OrderResponse] = []
+    recent_orders: List[RecentOrder] = []

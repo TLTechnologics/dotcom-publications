@@ -55,6 +55,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
   return (
     <div className="admin-workspace admin-shell flex h-screen min-h-0 bg-[#F7F7F5] font-sans text-[#222321] w-full max-w-full overflow-hidden">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Nunito:wght@400;500;600;700;800&display=swap" />
       {/* Desktop Persistent Left Sidebar */}
       <div className="admin-sidebar hidden md:block h-full shrink-0">
         <Sidebar

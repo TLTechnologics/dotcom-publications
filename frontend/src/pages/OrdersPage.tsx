@@ -20,7 +20,13 @@ import {
 import { Order, OrderItem } from '../types';
 import { api } from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { Pagination } from '../components/ui/Pagination';
 import { Button } from '../components/ui/Button';
+
+const nextStatuses: Record<string, string[]> = {
+  Pending: ['Confirmed', 'Cancelled'], Confirmed: ['Processing', 'Cancelled'],
+  Processing: ['Shipped', 'Cancelled'], Shipped: ['Delivered', 'Cancelled'],
+};
 
 export const OrdersPage: React.FC = () => {
   const toast = useToast();
@@ -34,37 +40,48 @@ export const OrdersPage: React.FC = () => {
   // Invoice Modal State
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
 
+  const [page, setPage] = useState(1);
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [summary, setSummary] = useState({ total: 0, revenue: 0, delivered: 0, active: 0, pages: 1 });
+  const latest = React.useRef(0);
   const fetchOrders = async () => {
+    const sequence = ++latest.current;
     setLoading(true);
     try {
       const res = await api.getOrders({
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        search: search.trim() || undefined,
+        search: appliedSearch || undefined, page,
       });
+      if (sequence !== latest.current) return;
+      setSummary(res);
       setOrders(res.items || []);
     } catch (err: any) {
+      if (sequence !== latest.current) return;
       toast.error('Failed to load orders', err.message);
     } finally {
-      setLoading(false);
+      if (sequence === latest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchOrders();
-  }, [statusFilter]);
+    return () => { latest.current++; };
+  }, [statusFilter, appliedSearch, page]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchOrders();
+    setAppliedSearch(search.trim());
+    setPage(1);
   };
 
   const handleStatusChange = async (orderId: number, newStatus: string) => {
     setUpdatingId(orderId);
     try {
-      const updated = await api.updateOrderStatus(orderId, newStatus);
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      const updated = await api.updateOrderStatus(orderId, newStatus, orders.find(o => o.id === orderId)!.status);
+      await fetchOrders();
       toast.success('Order Status Updated', `Order #${updated.order_number} marked as ${newStatus}.`);
     } catch (err: any) {
+      await fetchOrders();
       toast.error('Update Failed', err.message);
     } finally {
       setUpdatingId(null);
@@ -74,7 +91,7 @@ export const OrdersPage: React.FC = () => {
   const handleExportCsv = async () => {
     setExporting(true);
     try {
-      await api.downloadOrdersCsv(statusFilter !== 'all' ? statusFilter : undefined);
+      await api.downloadOrdersCsv(statusFilter !== 'all' ? statusFilter : undefined, appliedSearch);
       toast.success('Orders Exported', 'CSV file generated and downloaded successfully.');
     } catch (err: any) {
       toast.error('Export Failed', err.message);
@@ -132,9 +149,7 @@ export const OrdersPage: React.FC = () => {
     }
   };
 
-  const totalRevenue = orders
-    .filter((o) => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + o.total_amount, 0);
+  const totalRevenue = summary.revenue;
 
   return (
     <div className="space-y-6">
@@ -143,7 +158,7 @@ export const OrdersPage: React.FC = () => {
         <div className="p-5 rounded-lg bg-white border border-[#EAE3DE] shadow-none flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold text-[#82777A] uppercase tracking-wider">Total orders</p>
-            <h3 className="text-2xl font-serif font-bold text-[#292326] mt-1">{orders.length}</h3>
+            <h3 className="text-2xl font-serif font-bold text-[#292326] mt-1">{summary.total}</h3>
           </div>
           <div className="w-12 h-12 rounded-md bg-[#FFF6D9] text-[#651C32] flex items-center justify-center font-bold">
             <ShoppingBag className="w-6 h-6" />
@@ -154,7 +169,7 @@ export const OrdersPage: React.FC = () => {
           <div>
             <p className="text-xs font-semibold text-[#82777A] uppercase tracking-wider">Active fulfilment</p>
             <h3 className="text-2xl font-serif font-bold text-[#651C32] mt-1">
-              {orders.filter((o) => ['Confirmed', 'Processing', 'Shipped'].includes(o.status)).length}
+              {summary.active}
             </h3>
           </div>
           <div className="w-12 h-12 rounded-md bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
@@ -166,7 +181,7 @@ export const OrdersPage: React.FC = () => {
           <div>
             <p className="text-xs font-semibold text-[#82777A] uppercase tracking-wider">Delivered orders</p>
             <h3 className="text-2xl font-serif font-bold text-emerald-800 mt-1">
-              {orders.filter((o) => o.status === 'Delivered').length}
+              {summary.delivered}
             </h3>
           </div>
           <div className="w-12 h-12 rounded-md bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
@@ -201,7 +216,7 @@ export const OrdersPage: React.FC = () => {
         <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end flex-wrap">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setPage(1); setStatusFilter(e.target.value); }}
             className="flex-1 sm:flex-initial h-10 px-3 py-2 text-xs rounded-md border border-[#EAE3DE] bg-[#FAF8F3] text-[#292326] focus:outline-none focus:ring-2 focus:ring-[#651C32]"
           >
             <option value="all">All statuses</option>
@@ -296,11 +311,8 @@ export const OrdersPage: React.FC = () => {
                         onChange={(e) => handleStatusChange(order.id, e.target.value)}
                         className="min-h-[40px] text-xs font-semibold px-3 py-1.5 rounded-md border border-[#EAE3DE] bg-[#FAF8F3] text-[#431322] focus:ring-2 focus:ring-[#651C32] focus:outline-none"
                       >
-                        <option value="Confirmed">Confirmed</option>
-                        <option value="Processing">Processing</option>
-                        <option value="Shipped">Shipped</option>
-                        <option value="Delivered">Delivered</option>
-                        <option value="Cancelled">Cancelled</option>
+                        {[order.status, ...(nextStatuses[order.status] || [])].map(status =>
+                          <option key={status} value={status}>{status}</option>)}
                       </select>
                     </div>
                   </div>
@@ -373,6 +385,8 @@ export const OrdersPage: React.FC = () => {
           })}
         </div>
       )}
+
+      <Pagination page={page} pages={summary.pages} total={summary.total} limit={20} onPageChange={setPage} />
 
       {/* Printable Invoice Modal */}
       {selectedInvoiceOrder && (

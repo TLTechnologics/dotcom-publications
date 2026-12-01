@@ -33,6 +33,8 @@ import {
 } from 'lucide-react';
 
 interface BooksPageProps {
+  search: string;
+  setSearch: (value: string) => void;
   authors: Author[];
   categories: Category[];
   publishers: Publisher[];
@@ -43,6 +45,7 @@ interface BooksPageProps {
 }
 
 export const BooksPage: React.FC<BooksPageProps> = ({
+  search, setSearch,
   authors,
   categories,
   publishers,
@@ -62,7 +65,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
   const [loading, setLoading] = useState(true);
 
   // Filters & Sorting state
-  const [search, setSearch] = useState('');
+  useEffect(() => setPage(1), [search]);
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [selectedAuthor, setSelectedAuthor] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
@@ -80,7 +83,9 @@ export const BooksPage: React.FC<BooksPageProps> = ({
     loadBooks();
   }, [page, search, selectedCategory, selectedAuthor, selectedStatus, sortBy, sortOrder]);
 
+  const latest = React.useRef(0);
   const loadBooks = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const data = await api.getBooks({
@@ -93,13 +98,15 @@ export const BooksPage: React.FC<BooksPageProps> = ({
         page,
         limit,
       });
+      if (request !== latest.current) return;
       setBooks(data.items);
       setTotal(data.total);
       setPages(data.pages);
     } catch {
+      if (request !== latest.current) return;
       toast.error('Failed to load catalogue books');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 

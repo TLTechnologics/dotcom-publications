@@ -1,3 +1,4 @@
+import os
 import json
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
@@ -40,22 +41,12 @@ def init_database(db: Session, wipe_dummy: bool = False):
         wipe_all_dummy_data(db)
 
     # 1. Ensure Default Administrative Users Exist
-    user_count = db.query(User).count()
-    if user_count == 0:
-        initial_users = [
-            User(
-                username="admin",
-                email="admin@dotcompublications.com",
-                full_name="Admin",
-                role="admin",
-                hashed_password=hash_password("DotcomAdmin@2026"),
-                is_active=True,
-                created_at=datetime.now(timezone.utc)
-            )
-        ]
-        db.add_all(initial_users)
+    email = os.getenv("BOOTSTRAP_ADMIN_EMAIL")
+    password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD")
+    if email and password and not db.query(User.id).filter(User.role.in_(["admin", "super-admin"])).first():
+        db.add(User(username="admin", email=email.strip().lower(), full_name="Admin",
+                    role="admin", hashed_password=hash_password(password)))
         db.commit()
-        print("[OK] Initialized single administrative account (admin).")
 
     # 2. Ensure Default Site Settings Exist
     settings = db.query(SiteSettings).filter(SiteSettings.id == 1).first()

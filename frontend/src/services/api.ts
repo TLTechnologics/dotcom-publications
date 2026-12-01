@@ -39,6 +39,11 @@ export function setAuthToken(token: string | null) {
   }
 }
 
+type CatalogueUpdate = {book_id: number; title: string; cover_image?: string; mrp: number; price: number; availability_status: string};
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly updates?: CatalogueUpdate[]) { super(message); }
+}
+
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const token = getAuthToken();
   const headers: Record<string, string> = {
@@ -57,9 +62,12 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let errorDetail = 'An unexpected error occurred';
+    let updates: CatalogueUpdate[] | undefined;
     try {
       const err = await response.json();
-      errorDetail = err.detail || err.message || errorDetail;
+      updates = err.detail?.updates;
+      errorDetail = typeof err.detail === 'string' ? err.detail : err.detail?.message ||
+        (Array.isArray(err.detail) ? err.detail.map((field: {loc: string[]; msg: string}) => field.loc.slice(1).join(' ') + ' ' + field.msg).join('. ') : errorDetail);
     } catch {
       errorDetail = response.statusText;
     }
@@ -69,7 +77,7 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
       setAuthToken(null);
     }
 
-    throw new Error(errorDetail);
+    throw new ApiError(errorDetail, response.status, updates);
   }
 
   return response.json();
@@ -93,7 +101,7 @@ export const api = {
     return { access_token: res.access_token, user: res.user };
   },
 
-  async registerCustomer(data: { full_name: string; email: string; phone: string; address: string; city: string; state: string; pincode: string; password: string }): Promise<User> {
+  async registerCustomer(data: { full_name: string; email: string; password: string }): Promise<User> {
     const res = await fetchJSON<{ access_token: string; token_type: string; user: User }>(`${API_BASE}/auth/register`, {
       method: 'POST', body: JSON.stringify(data),
     });
@@ -105,6 +113,10 @@ export const api = {
     return fetchJSON<User>(`${API_BASE}/auth/me`, { method: 'PUT', body: JSON.stringify(data) });
   },
 
+  async getLikes(): Promise<Book[]> { return fetchJSON<Book[]>(API_BASE + '/auth/me/likes'); },
+  async setLike(id: number, liked: boolean) {
+    return fetchJSON(API_BASE + '/auth/me/likes/' + id, {method: liked ? 'PUT' : 'DELETE'});
+  },
   async getCustomerOrders(): Promise<Order[]> {
     return fetchJSON<Order[]>(`${API_BASE}/orders/mine`);
   },
@@ -227,6 +239,8 @@ export const api = {
       `${API_BASE}/books?${query.toString()}`
     );
   },
+
+  async getShowcase() { return {items: await fetchJSON<Book[]>(API_BASE + '/books/showcase')}; },
 
   async getBook(id: number): Promise<Book> {
     return fetchJSON<Book>(`${API_BASE}/books/${id}`);
@@ -450,17 +464,19 @@ export const api = {
     return fetchJSON<Order>(`${API_BASE}/orders/${id}`);
   },
 
-  async updateOrderStatus(id: number, status: string): Promise<Order> {
+  async updateOrderStatus(id: number, status: string, expected_status: string): Promise<Order> {
     return fetchJSON<Order>(`${API_BASE}/orders/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, expected_status }),
     });
   },
 
-  async downloadOrdersCsv(status?: string): Promise<void> {
+  async downloadOrdersCsv(status?: string, search?: string): Promise<void> {
     const token = getAuthToken();
-    const query = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
-    const res = await fetch(`${API_BASE}/orders/export/csv${query}`, {
+    const query = new URLSearchParams();
+    if (status) query.set('status', status);
+    if (search) query.set('search', search);
+    const res = await fetch(`${API_BASE}/orders/export/csv?${query}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new Error('Failed to export orders spreadsheet.');

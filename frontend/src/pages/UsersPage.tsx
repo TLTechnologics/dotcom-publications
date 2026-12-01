@@ -41,7 +41,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
     username: '',
     email: '',
     full_name: '',
-    role: 'admin',
     password: '',
     is_active: true,
   });
@@ -56,16 +55,19 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
     loadUsers();
   }, [search]);
 
+  const latest = React.useRef(0);
   const loadUsers = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const data = await api.getUsers(search.trim() || undefined);
+      if (request !== latest.current) return;
       setUsers(data);
-      onRefreshCounts?.();
     } catch (err: any) {
+      if (request !== latest.current) return;
       toast.error('Failed to load administrator accounts', err.message);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 
@@ -75,7 +77,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
       username: '',
       email: '',
       full_name: '',
-      role: 'admin',
       password: '',
       is_active: true,
     });
@@ -89,7 +90,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
       username: user.username,
       email: user.email,
       full_name: user.full_name,
-      role: 'admin',
       password: '', // Blank unless changing
       is_active: user.is_active,
     });
@@ -118,7 +118,6 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
           username: formData.username.trim(),
           email: formData.email.trim(),
           full_name: formData.full_name.trim(),
-          role: formData.role as any,
           is_active: formData.is_active,
           ...(formData.password ? { password: formData.password } : {}),
         });
@@ -128,7 +127,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
           username: formData.username.trim(),
           email: formData.email.trim(),
           full_name: formData.full_name.trim(),
-          role: formData.role,
+          role: 'admin',
           password: formData.password,
           is_active: formData.is_active,
         });
@@ -136,6 +135,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
       }
       setIsModalOpen(false);
       loadUsers();
+      onRefreshCounts?.();
     } catch (err: any) {
       setFormError(err.message || 'Operation failed.');
     } finally {
@@ -151,6 +151,7 @@ export const UsersPage: React.FC<UsersPageProps> = ({ currentUser, onRefreshCoun
       toast.success('Account deleted', `Administrator '${userToDelete.username}' removed.`);
       setUserToDelete(null);
       loadUsers();
+      onRefreshCounts?.();
     } catch (err: any) {
       toast.error('Could not delete account', err.message);
     } finally {

@@ -1,15 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 try:
     from backend.app.core.database import get_db
-    from backend.app.core.deps import require_content_manager, get_current_user
-    from backend.app.models.models import Category, ActivityLog, User
+    from backend.app.core.deps import require_content_manager, get_optional_user
+    from backend.app.models.models import Category, ActivityLog, User, Book
     from backend.app.schemas.schemas import CategoryCreate, CategoryUpdate, CategoryResponse
 except ImportError:
     from app.core.database import get_db
-    from app.core.deps import require_content_manager, get_current_user
-    from app.models.models import Category, ActivityLog, User
+    from app.core.deps import require_content_manager, get_optional_user
+    from app.models.models import Category, ActivityLog, User, Book
     from app.schemas.schemas import CategoryCreate, CategoryUpdate, CategoryResponse
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
@@ -32,34 +33,31 @@ def build_category_response(cat: Category) -> CategoryResponse:
 @router.get("", response_model=List[CategoryResponse])
 def get_categories(
     flat: bool = False,
+    user: Optional[User] = Depends(get_optional_user),
     search: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     """Public academic disciplines and taxonomy listing."""
-    query = db.query(Category)
-    if search:
-        query = query.filter(Category.name.ilike(f"%{search.strip()}%"))
+    count_query = db.query(Book.category_id, func.count(Book.id))
+    if not user or user.role not in {"admin", "super-admin"}:
+        count_query = count_query.filter(Book.is_draft.is_(False))
+    counts = dict(count_query.group_by(Book.category_id).all())
+    rows = db.query(Category).order_by(Category.name).all()
+    by_id = {cat.id: cat for cat in rows}
+    children = {}
+    for cat in rows:
+        children.setdefault(cat.parent_id, []).append(cat)
+    hierarchical = not flat and not search
 
-    if not flat and not search:
-        roots = query.filter(Category.parent_id == None).order_by(Category.name.asc()).all()
-        return [build_category_response(cat) for cat in roots]
+    def response(cat):
+        parent = by_id.get(cat.parent_id)
+        return CategoryResponse(id=cat.id, name=cat.name, slug=cat.slug, description=cat.description,
+                                image_url=cat.image_url, parent_id=cat.parent_id, parent_name=parent.name if parent else None,
+                                books_count=counts.get(cat.id, 0), created_at=cat.created_at,
+                                subcategories=[response(child) for child in children.get(cat.id, [])] if hierarchical else [])
 
-    categories = query.order_by(Category.name.asc()).all()
-    return [
-        CategoryResponse(
-            id=cat.id,
-            name=cat.name,
-            slug=cat.slug,
-            description=cat.description,
-            image_url=cat.image_url,
-            parent_id=cat.parent_id,
-            parent_name=cat.parent.name if cat.parent else None,
-            books_count=len(cat.books),
-            subcategories=[],
-            created_at=cat.created_at
-        )
-        for cat in categories
-    ]
+    return [response(cat) for cat in (children.get(None, []) if hierarchical else rows)
+            if not search or search.strip().lower() in cat.name.lower()]
 
 @router.get("/{category_id}", response_model=CategoryResponse)
 def get_category(category_id: int, db: Session = Depends(get_db)):

@@ -1,33 +1,34 @@
 import json
 from collections import defaultdict
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from datetime import date
+from sqlalchemy import func, case, extract
 
 try:
     from backend.app.core.database import get_db
-    from backend.app.core.deps import get_current_user
+    from backend.app.core.deps import require_admin
     from backend.app.models.models import Book, Author, Category, Publisher, ActivityLog, Order, OrderItem, User
     from backend.app.schemas.schemas import (
         DashboardStats, ActivityLogResponse, DashboardAnalytics,
         MonthlyRevenueItem, OrderStatusCount, TopSellingBook, OrderResponse, OrderItemBrief
     )
-    from backend.app.api.books import serialize_book
+    from backend.app.api.books import BOOK_RELATIONS, serialize_book
 except ImportError:
     from app.core.database import get_db
-    from app.core.deps import get_current_user
+    from app.core.deps import require_admin
     from app.models.models import Book, Author, Category, Publisher, ActivityLog, Order, OrderItem, User
     from app.schemas.schemas import (
         DashboardStats, ActivityLogResponse, DashboardAnalytics,
         MonthlyRevenueItem, OrderStatusCount, TopSellingBook, OrderResponse, OrderItemBrief
     )
-    from app.api.books import serialize_book
+    from app.api.books import BOOK_RELATIONS, serialize_book
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 @router.get("/stats", response_model=DashboardStats)
 def get_dashboard_stats(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Retrieve comprehensive publishing house metrics calculated from live database records."""
@@ -48,8 +49,8 @@ def get_dashboard_stats(
     completed_orders = db.query(Order).filter(Order.status.in_(["Shipped", "Delivered"])).count()
     cancelled_orders = db.query(Order).filter(Order.status == "Cancelled").count()
 
-    recent_books = db.query(Book).order_by(Book.created_at.desc()).limit(6).all()
-    featured_books = db.query(Book).filter(Book.is_featured == True).order_by(Book.updated_at.desc()).limit(6).all()
+    recent_books = db.query(Book).options(*BOOK_RELATIONS).order_by(Book.created_at.desc()).limit(6).all()
+    featured_books = db.query(Book).options(*BOOK_RELATIONS).filter(Book.is_featured == True).order_by(Book.updated_at.desc()).limit(6).all()
     activities = db.query(ActivityLog).order_by(ActivityLog.timestamp.desc()).limit(10).all()
 
     return DashboardStats(
@@ -86,102 +87,42 @@ def get_dashboard_stats(
 
 @router.get("/analytics", response_model=DashboardAnalytics)
 def get_dashboard_analytics(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Retrieve detailed charts and sales analytics aggregated from orders."""
-    # 1. Order Status Breakdown
-    statuses = ["Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"]
-    status_distribution = []
-    for s in statuses:
-        count = db.query(Order).filter(Order.status == s).count()
-        status_distribution.append(OrderStatusCount(status=s, count=count))
-
-    # 2. Monthly Revenue from Orders
-    orders = db.query(Order).order_by(Order.created_at.asc()).all()
-    monthly_data = defaultdict(lambda: {"revenue": 0.0, "orders_count": 0})
-    for o in orders:
-        month_key = o.created_at.strftime("%b %Y")
-        monthly_data[month_key]["orders_count"] += 1
-        if o.status != "Cancelled":
-            monthly_data[month_key]["revenue"] += float(o.total_amount)
-
+    counts = dict(db.query(Order.status, func.count(Order.id)).group_by(Order.status).all())
+    status_distribution = [OrderStatusCount(status=status, count=counts.get(status, 0))
+                           for status in ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"]]
+    year, month = extract("year", Order.created_at), extract("month", Order.created_at)
+    revenue = func.sum(case((Order.status != "Cancelled", Order.total_amount), else_=0))
     monthly_revenue = [
-        MonthlyRevenueItem(
-            month=k,
-            revenue=round(v["revenue"], 2),
-            orders_count=v["orders_count"]
-        )
-        for k, v in monthly_data.items()
+        MonthlyRevenueItem(month=date(int(y), int(m), 1).strftime("%b %Y"), revenue=amount, orders_count=count)
+        for y, m, amount, count in db.query(year, month, revenue, func.count(Order.id))
+            .group_by(year, month).order_by(year, month)
     ]
-    if not monthly_revenue:
-        # Default empty month if no orders yet
-        import datetime
-        monthly_revenue = [MonthlyRevenueItem(month=datetime.date.today().strftime("%b %Y"), revenue=0.0, orders_count=0)]
-
-    # 3. Top Selling Books Aggregation
-    book_sales = defaultdict(lambda: {"title": "", "cover_image": None, "units": 0, "revenue": 0.0})
-    for o in orders:
-        if o.status == "Cancelled":
+    sales = {}
+    for book_id, title, cover, units, amount in (
+        db.query(OrderItem.book_id, func.max(OrderItem.title), func.max(OrderItem.cover_image),
+                 func.sum(OrderItem.quantity), func.sum(OrderItem.quantity * OrderItem.price))
+        .join(Order).filter(Order.status != "Cancelled", OrderItem.book_id.isnot(None)).group_by(OrderItem.book_id)
+    ):
+        sales[book_id] = TopSellingBook(book_id=book_id, title=title, cover_image=cover, units_sold=units, total_revenue=amount)
+    # Older orders may predate normalized line items.
+    for (snapshot,) in db.query(Order.items_json).filter(~Order.items.any(), Order.status != "Cancelled").yield_per(200):
+        try:
+            lines = [OrderItemBrief(**item) for item in json.loads(snapshot)]
+        except (ValueError, TypeError):
             continue
-        try:
-            items = json.loads(o.items_json) if o.items_json else []
-            for item in items:
-                b_id = item.get("book_id") or 0
-                qty = item.get("quantity", 1)
-                price = float(item.get("price", 0.0))
-                book_sales[b_id]["title"] = item.get("title", f"Book #{b_id}")
-                book_sales[b_id]["cover_image"] = item.get("cover_image")
-                book_sales[b_id]["units"] += qty
-                book_sales[b_id]["revenue"] += price * qty
-        except Exception:
-            pass
-
-    top_books = sorted(
-        [
-            TopSellingBook(
-                book_id=k,
-                title=v["title"],
-                cover_image=v["cover_image"],
-                units_sold=v["units"],
-                total_revenue=round(v["revenue"], 2)
-            )
-            for k, v in book_sales.items() if k > 0
-        ],
-        key=lambda x: x.total_revenue,
-        reverse=True
-    )[:5]
-
-    # 4. Recent Orders
-    recent_orders_db = db.query(Order).order_by(Order.created_at.desc()).limit(5).all()
-    recent_orders = []
-    for ro in recent_orders_db:
-        items_list = []
-        try:
-            raw_items = json.loads(ro.items_json) if ro.items_json else []
-            items_list = [OrderItemBrief(**it) for it in raw_items]
-        except Exception:
-            pass
-
-        recent_orders.append(
-            OrderResponse(
-                id=ro.id,
-                order_number=ro.order_number,
-                customer_name=ro.customer_name,
-                customer_email=ro.customer_email,
-                customer_phone=ro.customer_phone,
-                shipping_address=ro.shipping_address,
-                city=ro.city,
-                state=ro.state,
-                pincode=ro.pincode,
-                items_json=ro.items_json,
-                items=items_list,
-                total_amount=float(ro.total_amount),
-                payment_method=ro.payment_method,
-                status=ro.status,
-                created_at=ro.created_at
-            )
-        )
+        for line in lines:
+            if line.book_id:
+                book = sales.setdefault(line.book_id, TopSellingBook(book_id=line.book_id, title=line.title,
+                    cover_image=line.cover_image, units_sold=0, total_revenue=0))
+                book.units_sold += line.quantity
+                book.total_revenue += line.quantity * line.price
+    top_books = sorted(sales.values(), key=lambda book: book.total_revenue, reverse=True)[:5]
+    recent_orders = db.query(Order.id, Order.order_number, Order.status, Order.total_amount, Order.created_at).order_by(
+        Order.created_at.desc(), Order.id.desc()).limit(5).all()
 
     return DashboardAnalytics(
         monthly_revenue=monthly_revenue,
@@ -192,8 +133,8 @@ def get_dashboard_analytics(
 
 @router.get("/activity", response_model=list[ActivityLogResponse])
 def get_all_activity(
-    limit: int = 50,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Retrieve historical administrator activity log."""

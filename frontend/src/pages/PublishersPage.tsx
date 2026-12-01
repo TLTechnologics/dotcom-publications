@@ -40,15 +40,19 @@ export const PublishersPage: React.FC<PublishersPageProps> = ({ onRefreshStats }
     loadPublishers();
   }, [search]);
 
+  const latest = React.useRef(0);
   const loadPublishers = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const data = await api.getPublishers(search.trim() || undefined);
+      if (request !== latest.current) return;
       setPublishers(data);
     } catch {
+      if (request !== latest.current) return;
       toast.error('Failed to load publishers');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 

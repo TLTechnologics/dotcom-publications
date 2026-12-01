@@ -5,14 +5,14 @@ from sqlalchemy import or_
 
 try:
     from backend.app.core.database import get_db
-    from backend.app.core.deps import get_current_user
+    from backend.app.core.deps import require_admin
     from backend.app.models.models import Book, Author, Publisher, Order, User
     from backend.app.schemas.schemas import BookResponse, AuthorResponse, PublisherResponse, OrderResponse
     from backend.app.api.books import serialize_book
     from backend.app.api.orders import serialize_order
 except ImportError:
     from app.core.database import get_db
-    from app.core.deps import get_current_user
+    from app.core.deps import require_admin
     from app.models.models import Book, Author, Publisher, Order, User
     from app.schemas.schemas import BookResponse, AuthorResponse, PublisherResponse, OrderResponse
     from app.api.books import serialize_book
@@ -23,7 +23,7 @@ router = APIRouter(prefix="/search", tags=["Global Search"])
 @router.get("")
 def global_search(
     q: str = Query(..., min_length=1),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Execute unified server-side search across books, authors, publishers, and orders."""

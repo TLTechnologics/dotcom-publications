@@ -10,30 +10,45 @@ for p in [ROOT_DIR, CURRENT_DIR]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
+# Set disposable targets before importing any application module (startup writes data).
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from secrets import token_urlsafe
+from PIL import Image
+
+_test_dir = TemporaryDirectory(prefix="dotcom-test-", dir=ROOT_DIR, ignore_cleanup_errors=True)
+_db = Path(_test_dir.name) / "fixture.sqlite3"
+_media = Path(_test_dir.name) / "uploads"
+os.environ.update(APP_ENV="test", DATABASE_URL=f"sqlite:///{_db.as_posix()}",
+                  SUPABASE_DATABASE_URL=f"sqlite:///{_db.as_posix()}", UPLOAD_DIR=str(_media),
+                  SUPABASE_URL="", SUPABASE_KEY="", JWT_SECRET_KEY=token_urlsafe(48),
+                  BOOTSTRAP_ADMIN_EMAIL="staff@example.test", BOOTSTRAP_ADMIN_PASSWORD=token_urlsafe(24),
+                  PUBLIC_SITE_URL="http://localhost:5173")
+from backend.app.core.config import settings
+assert settings.DATABASE_URL == f"sqlite:///{_db.as_posix()}"
+assert Path(settings.UPLOAD_DIR) == _media and settings.LOCAL_STORAGE and not settings.SUPABASE_URL
 from fastapi.testclient import TestClient
-from backend.app.main import app
+from backend.app.main import app, run_safe_migrations
+from backend.app.core.database import SessionLocal, engine
 
 client = TestClient(app)
 
-class TestDotcomPublicationsSystemAudit(unittest.TestCase):
-    
-    @classmethod
-    def setUpClass(cls):
-        print("\n" + "="*70)
-        print("STARTING DOTCOM PUBLICATIONS AUTOMATED SYSTEM AUDIT SUITE")
-        print("="*70)
+def setUpModule():
+    response = client.post("/api/auth/login", json={"username_or_email": "staff@example.test",
+                           "password": os.environ["BOOTSTRAP_ADMIN_PASSWORD"]})
+    response.raise_for_status()
+    client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
 
-    # 1. Health & Database Connectivity
+def tearDownModule():
+    client.close()
+    engine.dispose()
+    _test_dir.cleanup()
+
+class TestDotcomPublicationsSystemAudit(unittest.TestCase):
     def test_01_health_and_database(self):
-        response = client.get("/api/health")
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertTrue(data["connected"], "Database must be connected")
-        self.assertIn("books", data["tables"])
-        self.assertIn("authors", data["tables"])
-        self.assertIn("categories", data["tables"])
-        self.assertIn("publishers", data["tables"])
-        print("  [PASS] test_01_health_and_database: Supabase/PostgreSQL connected with all tables.")
+        self.assertEqual(client.get("/api/health").json(), {"status": "operational"})
+        self.assertEqual(client.get("/api/db-status").status_code, 404)
+        run_safe_migrations()
 
     # 2. Dashboard Statistics
     def test_02_dashboard_stats(self):
@@ -204,13 +219,16 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertEqual(res_oversized.status_code, 413, "Oversized upload (>10MB) must be rejected with 413")
 
         # C. Valid image upload
-        valid_png = io.BytesIO(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4")
+        valid_png = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(valid_png, format="PNG")
+        valid_png.seek(0)
         res_valid = client.post(
             "/api/media/upload",
             files={"file": ("test_cover.png", valid_png, "image/png")},
             data={"category": "covers"}
         )
         self.assertEqual(res_valid.status_code, 201)
+        self.assertTrue((_media / res_valid.json()["filename"]).is_file())
         media_id = res_valid.json()["id"]
 
         # Clean up
@@ -247,6 +265,119 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertEqual(put_res.status_code, 200)
         self.assertEqual(put_res.json()["company_name"], "Dotcom Publications")
         print("  [PASS] test_09_site_settings_persistence: Global configuration persists correctly.")
+
+    def test_10_reader_boundaries_and_checkout(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from uuid import uuid4
+        from backend.app.models.models import ActivityLog, Book, Order, Notification, User
+        from sqlalchemy import func
+
+        readers = []
+        for i in range(2):
+            reader = TestClient(app)
+            registration = reader.post("/api/auth/register", json={
+                "full_name": f"Fixture Reader {i}", "email": f"reader{i}@example.test", "password": "local-test-password"})
+            self.assertEqual(registration.status_code, 201, registration.text)
+            reader.headers["Authorization"] = "Bearer " + registration.json()["access_token"]
+            readers.append(reader)
+        first, second = readers
+        anon = TestClient(app)
+        for method, path in [("get", "/dashboard/stats"), ("get", "/dashboard/analytics"),
+                             ("get", "/dashboard/activity"), ("get", "/notifications"), ("get", "/users"),
+                             ("get", "/orders"), ("get", "/search?q=fixture"), ("patch", "/notifications/1/read"),
+                             ("post", "/notifications/mark-all-read")]:
+            for actor, status in [(first, 403), (anon, 401)]:
+                self.assertEqual(actor.request(method, "/api" + path).status_code, status, path)
+        self.assertEqual(client.get("/api/users?search=reader").json(), [])
+        user_id = first.get("/api/auth/me").json()["id"]
+        self.assertEqual(client.put(f"/api/users/{user_id}", json={"full_name": "Edit"}).status_code, 404)
+        with SessionLocal() as db:
+            staff = db.query(User).filter_by(role="admin").one()
+            staff.role = "super-admin"
+            db.commit()
+            staff_id = staff.id
+            db.add_all([Book(title="Fixture 495", selling_price=495), Book(title="Draft Fixture", is_draft=True),
+                        Book(title="Unavailable Fixture", availability_status="out_of_stock")])
+            db.commit()
+            book, draft, unavailable = [b.id for b in db.query(Book).order_by(Book.id)]
+        self.assertEqual(client.put(f"/api/users/{staff_id}", json={"full_name": "Staff edit", "role": "admin"}).json()["role"], "super-admin")
+        self.assertEqual(anon.get("/api/books?search=Draft&status=all").json()["total"], 0)
+        self.assertEqual(anon.get(f"/api/books/{draft}").status_code, 404)
+        self.assertEqual(client.get(f"/api/books/{draft}").status_code, 200)
+        self.assertEqual(anon.get(f"/books/{draft}").status_code, 404)
+        html = anon.get(f"/books/{book}").text
+        for marker in ["application/ld+json", 'rel="canonical"', 'property="og:title"', f"http://localhost:5173/books/{book}", "<h1>Fixture 495</h1>"]:
+            self.assertIn(marker, html)
+        self.assertNotIn(f"/books/{draft}<", anon.get("/sitemap.xml").text)
+        self.assertEqual(first.put(f"/api/auth/me/likes/{book}").status_code, 200)
+        self.assertEqual([b["id"] for b in first.get("/api/auth/me/likes").json()], [book])
+        self.assertEqual(second.get("/api/auth/me/likes").json(), [])
+        self.assertEqual(client.get("/api/dashboard/analytics").json()["monthly_revenue"], [])
+
+        payload = dict(checkout_key=str(uuid4()), customer_name="=Fixture", customer_phone="9876543210",
+                       shipping_address="Fixture Road 10", city="Test City", state="Test State", pincode="110001",
+                       items=[dict(book_id=book, quantity=2)])
+        for qty in [0, -1, 100, 1.5, True]:
+            self.assertEqual(first.post("/api/orders", json={**payload, "items":[dict(book_id=book, quantity=qty)]}).status_code, 422)
+        for invalid_id in [draft, unavailable]:
+            self.assertEqual(first.post("/api/orders", json={**payload,"items":[dict(book_id=invalid_id,quantity=1)]}).status_code, 409)
+        self.assertEqual(first.post("/api/orders", json={**payload, "payment_method":"unrecognized"}).status_code, 422)
+        self.assertEqual(first.post("/api/orders", json={**payload, "total_amount":1}).status_code, 409)
+        renamed = first.post("/api/orders", json={**payload, "items":[dict(book_id=book, quantity=2, title="Old title")]})
+        self.assertEqual(renamed.status_code, 409)
+        self.assertEqual(renamed.json()["detail"]["updates"][0]["title"], "Fixture 495")
+        def submit(_):
+            response = first.post("/api/orders", json=payload)
+            self.assertEqual(response.status_code, 201, response.text)
+            return response.json()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(submit, range(4)))
+        self.assertEqual(len({row["id"] for row in results}), 1)
+        order = results[0]
+        self.assertEqual((order["total_amount"], order["items"][0]["price"], order["items"][0]["title"]), (990, 495, "Fixture 495"))
+        self.assertEqual(len(first.get("/api/orders/mine").json()), 1)
+        self.assertEqual(second.get("/api/orders/mine").json(), [])
+        url = f"/api/orders/{order['id']}/status"
+        self.assertEqual(client.patch(url, json={"expected_status":"Confirmed","status":"Delivered"}).status_code,400)
+        self.assertEqual(client.patch(url, json={"expected_status":"Confirmed","status":"Processing"}).status_code,200)
+        self.assertEqual(client.patch(url, json={"expected_status":"Confirmed","status":"Cancelled"}).status_code,409)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Order).count(), 1)
+            self.assertIn("990.00", db.query(Notification).filter_by(type="order").one().message)
+            self.assertIn("990.00", db.query(ActivityLog).filter_by(entity_type="order", action_type="create").one().description)
+        for i in range(22):
+            res = first.post("/api/orders", json={**payload, "checkout_key":str(uuid4()), "customer_name":"=Group" if i<21 else "Other"})
+            self.assertEqual(res.status_code, 201, res.text)
+        params = {"search":"Group","status":"Confirmed"}
+        with SessionLocal() as db:
+            matches = db.query(Order).filter_by(customer_name="=Group", status="Confirmed")
+            oldest = matches.order_by(Order.id).first().id
+            revenue = matches.with_entities(func.sum(Order.total_amount)).scalar()
+        page = client.get("/api/orders", params={**params, "page":2}).json()
+        self.assertEqual((page["items"][0]["id"],page["total"],page["revenue"]), (oldest,21,revenue))
+        import csv
+        rows = list(csv.DictReader(io.StringIO(client.get("/api/orders/export/csv",params=params).text)))
+        self.assertEqual(len(rows),21)
+        self.assertTrue(all(row["Customer Name"] == "'=Group" for row in rows))
+        self.assertEqual(float(revenue), sum(float(row["Total Amount (INR)"]) for row in rows))
+        self.assertEqual(client.get("/api/dashboard/analytics").json()["top_selling_books"][0]["units_sold"],46)
+        self.assertEqual(second.post("/api/auth/change-password", json={"current_password":"local-test-password",
+                         "new_password":"local-changed-password"}).status_code, 200)
+        self.assertEqual(second.get("/api/auth/me").status_code, 401)
+        self.assertEqual(first.post("/api/auth/logout").status_code,200)
+        self.assertEqual(first.get("/api/auth/me").status_code,401)
+
+    def test_11_storage_failure(self):
+        from unittest.mock import patch
+        from backend.app.models.models import Media
+        image = io.BytesIO()
+        Image.new("RGB",(1,1)).save(image,format="PNG")
+        for name, data, mime in [("bad.png", b"bad", "image/png"), ("vector.svg", b"<svg/>", "image/svg+xml")]:
+            self.assertEqual(client.post("/api/media/upload", files={"file":(name,data,mime)}).status_code,400)
+        with patch.object(settings, "SUPABASE_URL", "http://storage.invalid"), patch.object(settings, "SUPABASE_KEY", "fixture"), patch("urllib.request.urlopen", side_effect=OSError):
+            self.assertEqual(client.post("/api/media/upload", files={"file":("ok.png",image.getvalue(),"image/png")}).status_code,503)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Media).count(),0)
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,7 +55,7 @@ def get_current_user(
         )
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or payload.get("ver") != user.session_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account no longer exists.",
@@ -78,13 +78,8 @@ def get_optional_user(
     if not token:
         return None
     try:
-        payload = decode_access_token(token)
-        user_id_str = payload.get("sub")
-        if user_id_str is None:
-            return None
-        user = db.query(User).filter(User.id == int(user_id_str), User.is_active == True).first()
-        return user
-    except Exception:
+        return get_current_user(token, db)
+    except HTTPException:
         return None
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

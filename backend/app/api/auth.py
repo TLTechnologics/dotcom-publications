@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, func
 import re
 import secrets
 
@@ -9,13 +10,13 @@ try:
     from backend.app.core.database import get_db
     from backend.app.core.security import verify_password, hash_password, create_access_token
     from backend.app.core.deps import get_current_user
-    from backend.app.models.models import User, ActivityLog
+    from backend.app.models.models import User, ActivityLog, ReaderLike, Book
     from backend.app.schemas.schemas import LoginRequest, TokenResponse, UserResponse, UserPasswordChange, CustomerRegisterRequest, CustomerProfileUpdate
 except ImportError:
     from app.core.database import get_db
     from app.core.security import verify_password, hash_password, create_access_token
     from app.core.deps import get_current_user
-    from app.models.models import User, ActivityLog
+    from app.models.models import User, ActivityLog, ReaderLike, Book
     from app.schemas.schemas import LoginRequest, TokenResponse, UserResponse, UserPasswordChange, CustomerRegisterRequest, CustomerProfileUpdate
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -25,17 +26,17 @@ def register_customer(payload: CustomerRegisterRequest, db: Session = Depends(ge
     email = payload.email.strip().lower()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
-    if db.query(User).filter(or_(User.email.ilike(email), User.username.ilike(email))).first():
+    if db.query(User).filter(or_(func.lower(User.email) == email, func.lower(User.username) == email)).first():
         raise HTTPException(status_code=409, detail="An account already exists for this email address.")
     user = User(
         email=email,
         username=email[:88] + "_" + secrets.token_hex(5),
         full_name=payload.full_name.strip(),
-        phone=payload.phone.strip(),
-        address=payload.address.strip(),
-        city=payload.city.strip(),
-        state=payload.state.strip(),
-        pincode=payload.pincode.strip(),
+        phone=payload.phone.strip() if payload.phone else None,
+        address=payload.address.strip() if payload.address else None,
+        city=payload.city.strip() if payload.city else None,
+        state=payload.state.strip() if payload.state else None,
+        pincode=payload.pincode.strip() if payload.pincode else None,
         hashed_password=hash_password(payload.password),
         role="customer",
         is_active=True,
@@ -44,7 +45,7 @@ def register_customer(payload: CustomerRegisterRequest, db: Session = Depends(ge
     db.commit()
     db.refresh(user)
     token = create_access_token(data={
-        "sub": str(user.id), "username": user.username, "email": user.email,
+        "sub": str(user.id), "ver": user.session_version, "username": user.username, "email": user.email,
         "role": user.role, "name": user.full_name,
     })
     return TokenResponse(access_token=token, user=user)
@@ -55,8 +56,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     identifier = payload.username_or_email.strip().lower()
     user = db.query(User).filter(
         or_(
-            User.username.ilike(identifier),
-            User.email.ilike(identifier)
+            func.lower(User.username) == identifier,
+            func.lower(User.email) == identifier
         )
     ).first()
 
@@ -94,7 +95,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     db.refresh(user)
 
     token_data = {
-        "sub": str(user.id),
+        "sub": str(user.id), "ver": user.session_version,
         "username": user.username,
         "email": user.email,
         "role": user.role,
@@ -125,7 +126,7 @@ def update_customer_profile(
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     duplicate = db.query(User).filter(
-        or_(User.email.ilike(email), User.username.ilike(email)),
+        or_(func.lower(User.email) == email, func.lower(User.username) == email),
         User.id != current_user.id,
     ).first()
     if duplicate:
@@ -165,6 +166,7 @@ def change_password(
             detail="New password must be at least 6 characters long."
         )
 
+    current_user.session_version = User.session_version + 1
     current_user.hashed_password = hash_password(payload.new_password)
     current_user.updated_at = datetime.now(timezone.utc)
     
@@ -188,7 +190,7 @@ def logout(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Record server-side session termination audit log."""
+    current_user.session_version = User.session_version + 1
     client_ip = request.client.host if request.client else "unknown"
     log = ActivityLog(
         user_id=current_user.id,
@@ -203,3 +205,34 @@ def logout(
     db.add(log)
     db.commit()
     return {"message": "Signed out successfully."}
+
+
+def reader(user: User = Depends(get_current_user)):
+    if user.role != "customer":
+        raise HTTPException(403, "Reader account required.")
+    return user
+
+@router.get("/me/likes")
+def get_likes(user=Depends(reader), db: Session = Depends(get_db)):
+    from .books import BOOK_RELATIONS, serialize_book
+    books = db.query(Book).options(*BOOK_RELATIONS).join(ReaderLike).filter(ReaderLike.user_id == user.id, Book.is_draft.is_(False))
+    return [serialize_book(book) for book in books.order_by(Book.title)]
+
+@router.put("/me/likes/{book_id}")
+def like_book(book_id: int, user=Depends(reader), db: Session = Depends(get_db)):
+    if not db.query(Book.id).filter_by(id=book_id, is_draft=False).first():
+        raise HTTPException(404, "Title unavailable.")
+    db.add(ReaderLike(user_id=user.id, book_id=book_id))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if not db.get(ReaderLike, (user.id, book_id)):
+            raise
+    return {"liked": True}
+
+@router.delete("/me/likes/{book_id}")
+def unlike_book(book_id: int, user=Depends(reader), db: Session = Depends(get_db)):
+    db.query(ReaderLike).filter_by(user_id=user.id, book_id=book_id).delete()
+    db.commit()
+    return {"liked": False}

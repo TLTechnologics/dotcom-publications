@@ -203,7 +203,7 @@ export interface DashboardAnalytics {
   monthly_revenue: MonthlyRevenueItem[];
   order_status_distribution: OrderStatusCount[];
   top_selling_books: TopSellingBook[];
-  recent_orders: Order[];
+  recent_orders: Pick<Order, "id" | "order_number" | "status" | "total_amount" | "created_at">[];
 }
 
 export interface LandingPageContent {
@@ -272,6 +272,9 @@ export interface Order {
 }
 
 export interface PaginatedOrdersResponse {
+  revenue: number;
+  active: number;
+  delivered: number;
   items: Order[];
   total: number;
   page: number;

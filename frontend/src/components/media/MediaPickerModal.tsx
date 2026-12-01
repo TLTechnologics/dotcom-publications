@@ -175,7 +175,7 @@ export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
             <span className="text-xs text-[#82777A] mt-1">Supports PNG, JPG, WebP up to 10MB</span>
             <input
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               className="hidden"
               onChange={handleFileUpload}
               disabled={uploading}

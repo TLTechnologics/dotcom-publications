@@ -1,17 +1,18 @@
 import json
 import re
+from sqlalchemy import func, case, or_
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from typing import List, Optional
 try:
     from backend.app.core.database import get_db
-    from backend.app.core.deps import require_content_manager, get_current_user
-    from backend.app.models.models import Book, Author, Publisher, Category, ActivityLog, User
+    from backend.app.core.deps import require_content_manager, get_optional_user
+    from backend.app.models.models import Book, Author, Publisher, Category, ActivityLog, User, LandingPage
     from backend.app.schemas.schemas import BookCreate, BookUpdate, BookResponse, BookAuthorBrief
 except ImportError:
     from app.core.database import get_db
-    from app.core.deps import require_content_manager, get_current_user
-    from app.models.models import Book, Author, Publisher, Category, ActivityLog, User
+    from app.core.deps import require_content_manager, get_optional_user
+    from app.models.models import Book, Author, Publisher, Category, ActivityLog, User, LandingPage
     from app.schemas.schemas import BookCreate, BookUpdate, BookResponse, BookAuthorBrief
 
 router = APIRouter(prefix="/books", tags=["Books"])
@@ -73,6 +74,29 @@ def serialize_book(book: Book) -> BookResponse:
         updated_at=book.updated_at
     )
 
+BOOK_RELATIONS = (selectinload(Book.authors), joinedload(Book.publisher),
+                  joinedload(Book.category), joinedload(Book.subcategory))
+
+@router.get("/showcase", response_model=List[BookResponse])
+def get_showcase(db: Session = Depends(get_db)):
+    landing = db.get(LandingPage, 1)
+    published = db.query(Book.id).filter(Book.is_draft.is_(False))
+
+    def selected(raw, ranking, limit):
+        try:
+            preferred = [item for item in json.loads(raw or "[]") if type(item) is int][:100]
+        except (ValueError, TypeError):
+            preferred = []
+        order = [case({key: i for i, key in enumerate(preferred)}, value=Book.id,
+                      else_=len(preferred))] if preferred else []
+        return [key for (key,) in published.order_by(*order, ranking, Book.id.desc()).limit(limit)]
+
+    featured = selected(landing.featured_book_ids if landing else None, Book.is_featured.desc(), 6)
+    recent = selected(landing.latest_publications if landing else None, Book.publication_year.desc().nullslast(), 2)
+    ids = list(dict.fromkeys(featured + recent))
+    rows = {b.id: b for b in db.query(Book).options(*BOOK_RELATIONS).filter(Book.id.in_(ids), Book.is_draft.is_(False))}
+    return [serialize_book(rows[key]) for key in ids if key in rows]
+
 @router.get("")
 def get_books(
     search: Optional[str] = None,
@@ -84,6 +108,7 @@ def get_books(
     sort_order: str = "desc",
     page: int = Query(1, ge=1),
     limit: int = Query(10, ge=1, le=100),
+    user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db)
 ):
     """Public catalogue search and pagination endpoint."""
@@ -91,12 +116,13 @@ def get_books(
 
     if search:
         search_filter = f"%{search.strip()}%"
-        query = query.filter(
-            (Book.title.ilike(search_filter)) |
-            (Book.isbn.ilike(search_filter)) |
-            (Book.subject.ilike(search_filter)) |
-            (Book.authors.any(Author.name.ilike(search_filter)))
-        )
+        criteria = [Book.title.ilike(search_filter), Book.subtitle.ilike(search_filter), Book.isbn.ilike(search_filter),
+                    Book.subject.ilike(search_filter), Book.category.has(Category.name.ilike(search_filter)),
+                    Book.authors.any(Author.name.ilike(search_filter))]
+        isbn = re.sub(r"[-\s]", "", search)
+        if re.fullmatch(r"[\dXx]+", isbn):
+            criteria.append(func.replace(func.replace(Book.isbn, "-", ""), " ", "").ilike(f"%{isbn}%"))
+        query = query.filter(or_(*criteria))
 
     if category_id:
         query = query.filter(
@@ -106,7 +132,7 @@ def get_books(
     if author_id:
         query = query.filter(Book.authors.any(Author.id == author_id))
 
-    if status == "published":
+    if not user or user.role not in {"admin", "super-admin"} or status == "published":
         query = query.filter(Book.is_draft == False)
     elif status == "draft":
         query = query.filter(Book.is_draft == True)
@@ -115,15 +141,15 @@ def get_books(
         query = query.filter(Book.is_featured == is_featured)
 
     # Sorting
-    sort_column = getattr(Book, sort_by, Book.created_at)
+    sort_column = getattr(Book, sort_by) if sort_by in {"created_at", "updated_at", "title", "selling_price", "publication_year", "is_featured", "id"} else Book.created_at
     if sort_order.lower() == "asc":
         query = query.order_by(sort_column.asc())
     else:
         query = query.order_by(sort_column.desc())
 
-    total = query.count()
+    total = query.order_by(None).count()
     offset = (page - 1) * limit
-    books = query.offset(offset).limit(limit).all()
+    books = query.order_by(Book.id).options(*BOOK_RELATIONS).offset(offset).limit(limit).all()
 
     return {
         "items": [serialize_book(b) for b in books],
@@ -134,9 +160,12 @@ def get_books(
     }
 
 @router.get("/{book_id}", response_model=BookResponse)
-def get_book(book_id: int, db: Session = Depends(get_db)):
+def get_book(book_id: int, user: Optional[User] = Depends(get_optional_user), db: Session = Depends(get_db)):
     """Public single monograph lookup."""
-    book = db.query(Book).filter(Book.id == book_id).first()
+    query = db.query(Book).filter(Book.id == book_id)
+    if not user or user.role not in {"admin", "super-admin"}:
+        query = query.filter(Book.is_draft.is_(False))
+    book = query.first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
     return serialize_book(book)

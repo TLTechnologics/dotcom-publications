@@ -50,16 +50,6 @@ function getCustomerReturnPath(fallback = '/profile'): string {
   return ['/checkout', '/profile', '/books', '/cart', '/'].includes(requested) ? requested : fallback;
 }
 
-async function getStorefrontCatalogue() {
-  const first = await api.getBooks({ limit: 100 });
-  const items = [...first.items];
-  for (let page = 2; page <= first.pages; page++) {
-    const batch = await api.getBooks({ limit: 100, page });
-    items.push(...batch.items);
-  }
-  return { ...first, items: Array.from(new Map(items.map(book => [book.id, book])).values()) };
-}
-
 export function DotcomPlatform() {
   const toast = useToast();
 
@@ -152,7 +142,12 @@ export function DotcomPlatform() {
   const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'super-admin';
   const customerUser = currentUser?.role === 'customer' ? currentUser : null;
 
+  const [catalogueError, setCatalogueError] = useState(false);
+  const generation = React.useRef(0);
   const loadAllData = async () => {
+    const request = ++generation.current;
+    setLoading(true);
+    setCatalogueError(false);
     const shouldLoadAdminData = isAdminPath && isAdminUser;
     try {
       const [
@@ -163,42 +158,40 @@ export function DotcomPlatform() {
         booksData,
         landingData,
         settingsData,
-        ordersData,
         usersData,
       ] = await Promise.all([
         shouldLoadAdminData ? api.getDashboardStats().catch(() => null) : Promise.resolve(null),
-        api.getAuthors().catch(() => []),
+        shouldLoadAdminData ? api.getAuthors().catch(() => []) : [],
         api.getCategories(false).catch(() => []),
-        api.getPublishers().catch(() => []),
-        (isAdminPath ? api.getBooks({ limit: 100 }) : getStorefrontCatalogue()).catch(() => ({ items: [], total: 0 })),
+        shouldLoadAdminData ? api.getPublishers().catch(() => []) : [],
+        (shouldLoadAdminData ? api.getBooks({limit: 100}) : api.getShowcase()).catch(() => null),
         api.getLandingPage().catch(() => null),
         api.getSettings().catch(() => null),
-        shouldLoadAdminData ? api.getOrders().catch(() => []) : Promise.resolve([]),
         shouldLoadAdminData ? api.getUsers().catch(() => []) : Promise.resolve([]),
       ]);
 
-      if (statsData) setStats(statsData);
+      if (request !== generation.current) return;
+      setCatalogueError(!booksData);
+      setStats(statsData);
       setAuthors(authorsData || []);
       setCategories(categoriesData || []);
       setPublishers(publishersData || []);
       setBooksList(booksData?.items || []);
       if (landingData) setLandingContent(landingData);
       if (settingsData) setSiteSettings(settingsData);
-      if (ordersData) {
-        const count = Array.isArray(ordersData) ? ordersData.length : (ordersData as any)?.total || 0;
-        setOrdersCount(count);
-      }
+      if (statsData) setOrdersCount(statsData.total_orders);
       if (usersData) setUsersCount(Array.isArray(usersData) ? usersData.length : 0);
     } catch (err: any) {
       console.warn('Backend data load note:', err);
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadAllData();
-  }, [currentUser, isAdminPath, isAdminUser]);
+    if (!authChecking) loadAllData();
+    return () => { generation.current++; };
+  }, [authChecking, isAdminPath, isAdminUser]);
 
   // When authenticated, auto-redirect /admin or /super-admin to /admin/dashboard
   useEffect(() => {
@@ -274,8 +267,8 @@ export function DotcomPlatform() {
 
   const handleCustomerProfileUpdated = (user: User) => setCurrentUser(user);
 
-  const handleCustomerLogout = () => {
-    api.clearAuthToken();
+  const handleCustomerLogout = async () => {
+    await api.logout();
     setCurrentUser(null);
     toast.info('Signed out', 'Your reader account has been signed out.');
     navigate('/');
@@ -332,7 +325,7 @@ export function DotcomPlatform() {
         onSwitchToCustomer={() => navigate('/')}
       >
         {activeTab === 'dashboard' && (
-          <DashboardPage
+          <DashboardPage onRetry={loadAllData}
             stats={stats}
             loading={loading}
             onNavigate={handleTabChange}
@@ -346,7 +339,7 @@ export function DotcomPlatform() {
         {activeTab === 'orders' && <OrdersPage />}
 
         {activeTab === 'books' && (
-          <BooksPage
+          <BooksPage search={globalSearch} setSearch={setGlobalSearch}
             authors={authors}
             categories={categories}
             publishers={publishers}
@@ -451,7 +444,7 @@ export function DotcomPlatform() {
   // ==========================================
   return (
     <React.Suspense fallback={<div role="status" className="p-6">Opening bookstore…</div>}>
-      <CustomerStorefront
+      <CustomerStorefront key={customerUser?.id ?? "guest"} catalogueLoading={loading} catalogueError={catalogueError} retryCatalogue={loadAllData}
         books={booksList}
         categories={categories}
         landingContent={landingContent}

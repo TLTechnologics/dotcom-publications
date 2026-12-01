@@ -68,12 +68,12 @@ dotcom-publication/
 
 ## 3. Running Locally
 
-### Step 1: Start Backend (FastAPI)
-```bash
-# In the project root:
-python backend/run.py
+Copy the development settings in `.env.example` to a local `.env`. Choose a fresh SQLite path and an uploads directory. To provision the first staff account, supply a private bootstrap email and password. New catalogues start empty.
+
+```sh
+python -m pip install -r requirements.txt
+python -m uvicorn backend.app.main:app --port 8000
 ```
-*The backend automatically creates tables and seeds realistic academic monographs, faculty authors, and disciplines upon first boot. API docs will be available at `http://127.0.0.1:8000/docs`.*
 
 ### Step 2: Start Frontend (React + Vite)
 ```bash

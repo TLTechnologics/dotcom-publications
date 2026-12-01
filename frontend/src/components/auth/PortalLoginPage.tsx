@@ -59,6 +59,10 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
       }
     };
     const requestDraw = () => { if (!frame) frame = window.requestAnimationFrame(draw); };
+    if (sessionStorage.getItem('dotcom_returning_account')) {
+      const section = scrollRef.current;
+      if (section) window.scrollTo({top: section.offsetTop + .6 * (section.offsetHeight - innerHeight), behavior: 'instant'});
+    }
     draw();
     window.addEventListener('scroll', requestDraw, { passive: true });
     window.addEventListener('resize', requestDraw);
@@ -77,6 +81,10 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
     window.scrollTo({ top: section.offsetTop + range * targetProgress, behavior: 'smooth' });
   };
 
+  useEffect(() => {
+    if (isOpen) pageRef.current?.querySelector('input')?.focus({preventScroll: true});
+  }, [isOpen]);
+
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!identifier.trim() || !password) {
@@ -87,6 +95,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
     setLoading(true);
     try {
       const response = await api.login(identifier.trim(), password);
+      sessionStorage.setItem('dotcom_returning_account', '1');
       onSuccess(response.user);
     } catch (err: any) {
       setError(err.message || 'We could not verify those details. Please try again.');
@@ -97,6 +106,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
 
   return (
     <main className="admin-entry-shell" data-mode="unified">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
       <button type="button" onClick={() => onNavigate('/')} className="admin-entry-back">
         <ArrowLeft size={16} /> Storefront
       </button>
@@ -104,7 +114,7 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
         <div className="admin-entry-stage">
           <div className="admin-entry-book" ref={bookRef}>
             <div className="admin-entry-pages" aria-hidden="true" />
-            <div className={`admin-entry-inside${isOpen ? ' is-open' : ''}`} ref={pageRef}>
+            <div className={`admin-entry-inside${isOpen ? ' is-open' : ''}`} ref={pageRef} inert={!isOpen}>
               <span className="admin-entry-eyebrow">Dotcom Publications</span>
               <h1>Welcome back</h1>
               <p className="admin-entry-intro">Sign in to continue to your account.</p>
@@ -131,13 +141,13 @@ export const PortalLoginPage: React.FC<PortalLoginPageProps> = ({ onSuccess, onN
                 onNavigate(next ? `/register?next=${encodeURIComponent(next)}` : '/register');
               }}>New here? Create a reader account</button>
             </div>
-            <div className="admin-entry-cover" ref={coverRef}>
+            <div className="admin-entry-cover" ref={coverRef} inert={isOpen}>
               <div className="admin-entry-cover-front">
                 <span className="admin-entry-cover-mark">DP</span>
                 <span className="admin-entry-cover-name">Dotcom Publications</span>
                 <strong>Sign in</strong>
                 <span className="admin-entry-cover-note">Reader &amp; publishing accounts</span>
-                <button type="button" onClick={openBook} className="admin-entry-open">Scroll to open</button>
+                <button type="button" onClick={openBook} className="admin-entry-open">Open sign-in form</button>
               </div>
               <div className="admin-entry-cover-back" aria-hidden="true" />
             </div>

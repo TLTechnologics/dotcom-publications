@@ -2,6 +2,7 @@ from typing import List, Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
 
 try:
@@ -29,7 +30,7 @@ def get_users(
     db: Session = Depends(get_db)
 ):
     """List all registered administrators (Super Admin only)."""
-    query = db.query(User)
+    query = db.query(User).filter(User.role.in_(VALID_ROLES))
     if search:
         search_filter = f"%{search.strip()}%"
         query = query.filter(
@@ -102,7 +103,7 @@ def get_user_details(
     db: Session = Depends(get_db)
 ):
     """Retrieve administrator details (Super Admin only)."""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == user_id, User.role.in_(VALID_ROLES)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
@@ -114,8 +115,8 @@ def update_user(
     current_admin: User = Depends(require_super_admin),
     db: Session = Depends(get_db)
 ):
-    """Update administrator details, role, or active status (Super Admin only)."""
-    user = db.query(User).filter(User.id == user_id).first()
+    """Update administrator details or active status (Super Admin only)."""
+    user = db.query(User).filter(User.id == user_id, User.role.in_(VALID_ROLES)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
@@ -134,13 +135,8 @@ def update_user(
         user.username = payload.username.strip()
     if payload.full_name:
         user.full_name = payload.full_name.strip()
-    if payload.role:
-        if payload.role not in VALID_ROLES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid role. Must be 'admin'"
-            )
-        user.role = "admin"
+    if payload.password or payload.is_active is False:
+        user.session_version = User.session_version + 1
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.password:
@@ -155,10 +151,14 @@ def update_user(
         entity_type="user",
         entity_id=user.id,
         entity_name=user.username,
-        description=f"Updated details/role for administrator '{user.username}'"
+        description=f"Updated account details for administrator '{user.username}'"
     )
     db.add(log)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "The username or email is already in use.")
     db.refresh(user)
 
     return user
@@ -176,7 +176,7 @@ def delete_user(
             detail="You cannot delete your own account while logged in."
         )
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == user_id, User.role.in_(VALID_ROLES)).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 

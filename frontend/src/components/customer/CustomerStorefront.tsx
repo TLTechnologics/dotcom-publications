@@ -1,11 +1,12 @@
 import { lazy, Suspense, useState, useMemo, useEffect, useRef } from 'react';
 import type { Book, Category, LandingPageContent, SiteSettings, OrderItem, Order, User } from '../../types';
 import { CheckCircle2 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, ApiError } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
+import { usableCover } from './BookMechanics';
 import { EditorialStorefront } from './EditorialStorefront';
 import { DetailBook, OrderClipboard, CheckoutSheet } from './PublicationOverlays';
 import { CustomerAccountBook } from './CustomerAccountBook';
@@ -14,11 +15,15 @@ import './publication-overlays.css';
 const InteractiveBookReader = lazy(() => import('../books/InteractiveBookReader').then(module => ({default: module.InteractiveBookReader})));
 
 interface CartItem extends OrderItem {
+  availability_status?: string;
   cover_image?: string | null;
   mrp?: number;
 }
 
 interface CustomerStorefrontProps {
+  catalogueLoading: boolean;
+  catalogueError: boolean;
+  retryCatalogue: () => void;
   books: Book[];
   categories: Category[];
   landingContent: LandingPageContent | null;
@@ -32,183 +37,9 @@ interface CustomerStorefrontProps {
   onCustomerLogout: () => void;
 }
 
-// Verified academic catalogue publications
-const VERIFIED_CATALOGUE_BOOKS: Book[] = [
-  {
-    id: 1,
-    title: 'Foundations of Computational Mathematics',
-    subtitle: 'An Advanced University Monograph',
-    short_description: 'A systematic exposition of computational methods, numerical algorithms, and mathematical modelling for postgraduate students and researchers.',
-    full_description: 'Foundations of Computational Mathematics presents a comprehensive treatment of numerical methods, matrix computations, interpolation, differential equations, and optimisation techniques essential for postgraduate scholars in applied mathematics and engineering.\n\nThis authoritative monograph integrates fundamental mathematical theory with computational implementation, providing students and instructors with rigorous analytical frameworks supported by illustrative case studies.\n\nSynthesising classical numerical analysis with modern computational paradigms, the text equips readers with the mathematical rigour required for independent research and advanced academic inquiry. Each chapter concludes with structured problem sets aligned to national university examination standards.',
-    cover_image: '/covers/computational-mathematics.jpg',
-    isbn: '978-81-948231-1-1',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 486,
-    language: 'English',
-    book_format: 'Hardcover',
-    subject: 'Applied Mathematics, Numerical Analysis, Scientific Computing',
-    category_id: 1,
-    category_name: 'Science & Technology',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 495.0,
-    mrp: 650.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: true,
-    availability_status: 'in_stock',
-    authors: [{ id: 1, name: 'Dr. R. K. Sharma' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 2,
-    title: 'Principles of Environmental Law & Policy',
-    subtitle: 'A Comprehensive Legal Framework',
-    short_description: 'A definitive legal text covering environmental legislation, regulatory frameworks, judicial precedents and policy governance for law students and practitioners.',
-    full_description: 'Principles of Environmental Law & Policy offers a thorough and analytical examination of environmental legislation, judicial doctrines, and international treaty obligations as they apply within the Indian and South Asian legal context.\n\nDrawing on landmark case law, constitutional provisions, and international environmental conventions, this monograph provides law students, legal practitioners, and policy researchers with an authoritative reference grounded in current legislative developments.\n\nThe text covers foundational environmental jurisprudence, regulatory compliance mechanisms, environmental impact assessment law, biodiversity conservation legislation, and emerging frameworks for climate governance and sustainable development.',
-    cover_image: '/covers/environmental-law.jpg',
-    isbn: '978-81-948231-2-8',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 398,
-    language: 'English',
-    book_format: 'Paperback',
-    subject: 'Environmental Law, Public Policy, Jurisprudence, Governance',
-    category_id: 2,
-    category_name: 'Law & Governance',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 425.0,
-    mrp: 550.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: false,
-    availability_status: 'in_stock',
-    authors: [{ id: 2, name: 'Prof. Meenakshi Nair' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 3,
-    title: 'Clinical Psychology: Research & Practice',
-    subtitle: 'Evidence-Based Approaches for the Modern Practitioner',
-    short_description: 'An evidence-based academic text integrating clinical research methodology, psychopathology, therapeutic modalities and professional practice standards.',
-    full_description: 'Clinical Psychology: Research & Practice is a comprehensive academic monograph designed for postgraduate students, clinical trainees, and practising psychologists seeking an evidence-based foundation in contemporary clinical methods.\n\nThe text integrates scientific research methodology with practical clinical application, covering psychodiagnostic assessment, cognitive-behavioural frameworks, neuropsychological evaluation, and psychotherapeutic intervention across diverse clinical populations.\n\nStructured in alignment with national licensing and accreditation standards, this publication bridges the gap between academic research and clinical practice, providing a rigorous yet accessible resource for university psychology departments and professional training programmes.',
-    cover_image: '/covers/clinical-psychology.jpg',
-    isbn: '978-81-948231-3-5',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 512,
-    language: 'English',
-    book_format: 'Paperback',
-    subject: 'Clinical Psychology, Research Methodology, Psychotherapy, Mental Health',
-    category_id: 3,
-    category_name: 'Social Sciences',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 375.0,
-    mrp: 480.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: false,
-    availability_status: 'in_stock',
-    authors: [{ id: 3, name: 'Dr. Anjali Verma' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 4,
-    title: 'Principles of Modern Deep Learning: From Perceptrons to Transformers',
-    subtitle: 'A Rigorous Mathematical and Algorithmic Exposition',
-    short_description: 'Widely adopted across undergraduate and postgraduate computer science programs, presenting a unified mathematical treatment of modern machine learning.',
-    full_description: 'Principles of Modern Deep Learning offers an authoritative mathematical and algorithmic exposition of contemporary artificial intelligence architectures, from gradient-based backpropagation to modern multi-head self-attention transformers and diffusion mechanisms.\n\nDesigned for university computer science and data science curricula, the text combines rigorous analytical proofs with practical computational paradigms. Each chapter features detailed derivations of loss functions, optimization surfaces, and matrix computational complexities.\n\nThe monograph serves as a comprehensive textbook for higher education classrooms, supporting instructors with modular problem sets, verification benchmarks, and faculty discussion frameworks aligned with global academic curricula.',
-    cover_image: '/covers/modern-deep-learning.jpg',
-    isbn: '978-81-948231-4-2',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 544,
-    language: 'English',
-    book_format: 'Hardcover',
-    subject: 'Computer Science, Deep Learning, Artificial Intelligence, Algorithms',
-    category_id: 1,
-    category_name: 'Science & Technology',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 550.0,
-    mrp: 695.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: true,
-    availability_status: 'in_stock',
-    authors: [{ id: 4, name: 'Dr. Marcus Vance' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 5,
-    title: 'Macroeconomic Modeling in Developing Economies',
-    subtitle: 'Fiscal Dominance, Exchange Regimes, and Monetary Shocks',
-    short_description: 'A pioneering econometric monograph on fiscal dynamics, foreign exchange regimes, and inflation targeting in emerging markets.',
-    full_description: 'Macroeconomic Modeling in Developing Economies delivers a rigorous, data-driven framework for understanding fiscal policy, sovereign debt sustainability, dynamic stochastic general equilibrium (DSGE) modeling, and central bank monetary transmission in emerging market contexts.\n\nAuthored by Prof. Elena Rostova, the monograph bridges structural macroeconomic theory with empirical econometric estimation. The text provides postgraduate students, economic researchers, and central bank analysts with advanced analytical tools for modeling trade shocks, currency depreciation, and fiscal consolidation.\n\nFeaturing real-world macroeconomic datasets and comprehensive curriculum modules, this work is an essential adoption for university departments of economics, public policy institutes, and financial research centers.',
-    cover_image: '/covers/macroeconomic-modeling.jpg',
-    isbn: '978-81-948231-5-9',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 460,
-    language: 'English',
-    book_format: 'Hardcover',
-    subject: 'Macroeconomics, Econometric Modeling, Public Finance, Monetary Policy',
-    category_id: 4,
-    category_name: 'Economics & Public Policy',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 440.0,
-    mrp: 580.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: false,
-    availability_status: 'in_stock',
-    authors: [{ id: 5, name: 'Prof. Elena Rostova' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 6,
-    title: 'Clinical Neuroanatomy & Translational Diagnostics',
-    subtitle: 'Pathological Correlations and Functional Systems',
-    short_description: 'A comprehensive clinical neurology reference integrating structural neuroanatomy, pathological functional systems, and modern neuroimaging diagnostics.',
-    full_description: 'Clinical Neuroanatomy & Translational Diagnostics provides a definitive, curriculum-aligned text for postgraduate medical students, neurology residents, and clinical researchers in translational neurosciences.\n\nThe text systematically explores cerebral cortical organization, subcortical tracts, cranial nerve pathways, and vascular supply, correlating histological architecture with clinical manifestations of neurological disease.\n\nEnriched with high-resolution diffusion tensor imaging (DTI) tractography maps, magnetic resonance correlations, and structured diagnostic case analyses, this monograph provides an indispensable clinical and educational foundation for medical college faculties and university hospital libraries.',
-    cover_image: '/covers/clinical-neuroanatomy.jpg',
-    isbn: '978-81-948231-6-6',
-    edition: '1st Edition',
-    publication_year: 2026,
-    pages: 620,
-    language: 'English',
-    book_format: 'Hardcover',
-    subject: 'Neuroscience, Clinical Medicine, Neuroanatomy, Diagnostics',
-    category_id: 5,
-    category_name: 'Medical & Clinical Sciences',
-    publisher_name: 'Dotcom Academic Press',
-    selling_price: 520.0,
-    mrp: 680.0,
-    currency: 'INR',
-    is_draft: false,
-    is_featured: false,
-    availability_status: 'in_stock',
-    authors: [{ id: 6, name: 'Dr. Suniti Mukherjee' }],
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  }
-];
-
-const DEFAULT_CATEGORIES: Category[] = [
-  { id: 1, name: 'Science & Technology', slug: 'science-technology', description: 'Advanced university publications in computer science, mathematics, and algorithms.' },
-  { id: 2, name: 'Law & Governance', slug: 'law-governance', description: 'Scholarly texts on environmental legislation, jurisprudence, and regulatory frameworks.' },
-  { id: 3, name: 'Social Sciences', slug: 'social-sciences', description: 'Academic literature in clinical psychology, sociology, and behavioral sciences.' },
-  { id: 4, name: 'Economics & Public Policy', slug: 'economics-public-policy', description: 'Macroeconomics, quantitative econometrics, and fiscal sustainability.' },
-  { id: 5, name: 'Medical & Clinical Sciences', slug: 'medical-clinical-sciences', description: 'Clinical neuroanatomy, translational research, and diagnostics manuals.' }
-];
-
 export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   books,
-  categories: propCategories,
+  categories: effectiveCategories, catalogueLoading, catalogueError, retryCatalogue,
   landingContent,
   siteSettings,
   onNavigate,
@@ -221,14 +52,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 }) => {
   const toast = useToast();
 
-  // Active catalogues with safe fallback
-  const effectiveBooks = useMemo(() => {
-    return books && books.length > 0 ? books : VERIFIED_CATALOGUE_BOOKS;
-  }, [books]);
-
-  const effectiveCategories = useMemo(() => {
-    return propCategories && propCategories.length > 0 ? propCategories : DEFAULT_CATEGORIES;
-  }, [propCategories]);
+  const effectiveBooks = books;
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -243,7 +67,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       return [];
     }
   });
-  const [likedBookIds, setLikedBookIds] = useState<number[]>(() => {
+  const [guestLikes, setGuestLikes] = useState<number[]>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('dotcom_liked_books') || '[]');
       return Array.isArray(saved) ? saved.filter((id): id is number => Number.isSafeInteger(id) && id > 0) : [];
@@ -252,6 +76,18 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     }
   });
 
+  const [readerLikes, setReaderLikes] = useState<Book[]>([]);
+  const [likesError, setLikesError] = useState(false);
+  const [likesAttempt, retryLikes] = useState(0);
+  const pendingLikes = useRef(new Set<number>());
+  useEffect(() => {
+    if (!customerUser) return;
+    let live = true;
+    api.getLikes().then(rows => { if (live) { setReaderLikes(rows); setLikesError(false); } })
+      .catch(() => { if (live) setLikesError(true); });
+    return () => { live = false; };
+  }, [customerUser?.id, likesAttempt]);
+  const likedBookIds = customerUser ? readerLikes.map(b => b.id) : guestLikes;
   const path = currentPath || '/';
   const productPath = path.match(/^\/books\/(\d+)$/);
   const isCartOpen = path === '/cart';
@@ -267,7 +103,53 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     if (entryProduct && path !== entryProduct) setEntryProduct(null);
   }, [entryProduct, path]);
   const productId = Number(productPath?.[1] || (foreground && history.state?.publicationProduct));
-  const selectedBook = effectiveBooks.find((b) => b.id === productId && !b.is_draft);
+  const [detail, setDetail] = useState<Book | null>(null);
+  const [detailPending, setDetailPending] = useState(false);
+  const [detailError, setDetailError] = useState(false);
+  const [detailAttempt, retryDetail] = useState(0);
+  const selectedBook = detail?.id === productId ? detail : effectiveBooks.find(b => b.id === productId);
+  useEffect(() => {
+    if (!productId || selectedBook) return;
+    let live = true;
+    setDetailPending(true);
+    setDetailError(false);
+    api.getBook(productId).then(b => { if (live && !b.is_draft) setDetail(b); })
+      .catch(err => { if (live) setDetailError(!(err instanceof ApiError && err.status === 404)); })
+      .finally(() => { if (live) setDetailPending(false); });
+    return () => { live = false; };
+  }, [productId, selectedBook?.id, detailAttempt]);
+  useEffect(() => {
+    if (!productId || !productPath || !selectedBook) {
+      document.querySelectorAll('[data-publication-meta]').forEach(tag => tag.remove());
+      document.title = 'Dotcom Publications — Editorial Publishing Platform';
+      return;
+    }
+    const book = selectedBook;
+    document.title = book.seo_title || book.title;
+    const update = (selector: string, element: string, attrs: Record<string,string>) => {
+      const tag = document.querySelector(selector) || document.createElement(element);
+      Object.entries(attrs).forEach(([key, value]) => tag.setAttribute(key, value));
+      tag.setAttribute('data-publication-meta','');
+      document.head.appendChild(tag);
+    };
+    const origin = document.querySelector<HTMLMetaElement>('meta[name="publisher-origin"]')?.content || location.origin;
+    const url = origin + '/books/' + book.id;
+    const description = book.seo_description || book.short_description || book.full_description || '';
+    update('link[rel="canonical"]','link',{rel:'canonical', href:url});
+    update('meta[name="description"]','meta',{name:'description',content:description});
+    for (const [property, content] of Object.entries({'og:title':document.title, 'og:type':'book', 'og:url':url,
+      'og:description':description, 'og:image':new URL(usableCover(book.cover_image) ? book.cover_image! : '/logo.jpg', origin).href})) {
+      update('meta[property="' + property + '"]','meta',{property,content});
+    }
+    const schema = document.querySelector('script[data-publication-meta]') || document.createElement('script');
+    schema.setAttribute('type','application/ld+json');
+    schema.setAttribute('data-publication-meta','');
+    schema.textContent = JSON.stringify({'@context':'https://schema.org','@type':'Book', name:book.title, url, description,
+      isbn:book.isbn?.toLowerCase() === "pending" ? undefined : book.isbn || undefined, author:book.authors.map(a => ({'@type':'Person', name:a.name}))});
+    document.head.appendChild(schema);
+    return () => { document.querySelectorAll('[data-publication-meta]').forEach(tag => tag.remove()); };
+
+  }, [productId, selectedBook?.id, path]);
   const [readingBook, setReadingBook] = useState<Book | null>(null);
   const [orderConfirmed, setOrderConfirmed] = useState<Order | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
@@ -340,20 +222,41 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   }, [customerUser?.id, customerUser?.email, customerUser?.full_name, customerUser?.phone, customerUser?.address, customerUser?.city, customerUser?.state, customerUser?.pincode]);
 
   // Save cart to localStorage
+  const [initialRevision] = useState(() => {
+    try {
+      const key = localStorage.getItem('dotcom_cart_revision') || crypto.randomUUID();
+      localStorage.setItem('dotcom_cart_revision', key);
+      return key;
+    } catch { return crypto.randomUUID(); }
+  });
+  const checkoutRevision = useRef(initialRevision);
   const updateCart = (newCart: CartItem[]) => {
+    checkoutRevision.current = crypto.randomUUID();
     setCart(newCart);
     try {
+      localStorage.setItem('dotcom_cart_revision', checkoutRevision.current);
       localStorage.setItem('dotcom_cart', JSON.stringify(newCart));
     } catch {
       // ignore
     }
   };
 
-  const toggleLike = (book: Book) => {
+  const toggleLike = async (book: Book) => {
+    if (customerUser) {
+      if (pendingLikes.current.has(book.id)) return;
+      pendingLikes.current.add(book.id);
+      const liked = !likedBookIds.includes(book.id);
+      try {
+        await api.setLike(book.id, liked);
+        setReaderLikes(prev => liked ? [...prev.filter(b => b.id !== book.id), book] : prev.filter(b => b.id !== book.id));
+      } catch { toast.error('Could not update liked books. Please try again.'); }
+      finally { pendingLikes.current.delete(book.id); }
+      return;
+    }
     const next = likedBookIds.includes(book.id)
       ? likedBookIds.filter((id) => id !== book.id)
       : [...likedBookIds, book.id];
-    setLikedBookIds(next);
+    setGuestLikes(next);
     try {
       localStorage.setItem('dotcom_liked_books', JSON.stringify(next));
     } catch {
@@ -371,7 +274,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       updated = [...cart];
       updated[existingIndex] = {
         ...updated[existingIndex],
-        quantity: updated[existingIndex].quantity + quantity,
+        quantity: Math.min(99, updated[existingIndex].quantity + quantity),
       };
     } else {
       updated = [
@@ -381,6 +284,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           title: book.title,
           price: book.selling_price,
           mrp: book.mrp,
+          availability_status: book.availability_status,
           quantity,
           cover_image: book.cover_image,
         },
@@ -396,7 +300,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
     const updated = cart
       .map((item) => {
         if (item.book_id === bookId) {
-          const newQty = item.quantity + delta;
+          const newQty = Math.min(99, item.quantity + delta);
           return newQty > 0 ? { ...item, quantity: newQty } : null;
         }
         return item;
@@ -444,14 +348,6 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
       return;
     }
 
-    if (
-      cart.some(
-        (item) => effectiveBooks.find((b) => b.id === item.book_id)?.availability_status === 'out_of_stock',
-      )
-    ) {
-      setOrderError('Remove out-of-stock titles from your cart before checkout.');
-      return;
-    }
     if (isSubmittingOrder) return;
     setOrderError('');
     setIsSubmittingOrder(true);
@@ -469,17 +365,27 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           title: i.title,
           price: i.price,
           quantity: i.quantity,
+          availability_status: i.availability_status,
           cover_image: i.cover_image,
         })),
         total_amount: cartTotal,
         payment_method: checkoutForm.payment_method,
       };
 
-      const result = await api.createOrder(orderPayload);
+      const result = await api.createOrder({ ...orderPayload, checkout_key: checkoutRevision.current });
+      if (!result.id || !result.order_number) throw new Error('Order acknowledgement missing.');
       setOrderConfirmed(result);
       updateCart([]);
       toast.success('Order Placed!', `Your order #${result.order_number} has been recorded.`);
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.updates) updateCart(cart.map(line => {
+          const update = err.updates?.find(b => b.book_id === line.book_id);
+          return update ? { ...line, ...update } : line;
+        }));
+        setOrderError(err.message + ' Your cart has been kept.' + (err.updates ? ' ' + err.updates.map(u => u.title + ': ₹' + u.price + ' (' + u.availability_status.replace(/_/g, ' ') + ')').join(', ') : ''));
+        return;
+      }
       setOrderError('Your order could not be placed. Your cart has been kept. Please try again.');
     } finally {
       setIsSubmittingOrder(false);
@@ -493,7 +399,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         key={mode}
         mode={mode}
         user={customerUser}
-        likedBooks={effectiveBooks.filter((book) => likedBookIds.includes(book.id))}
+        likedBooks={readerLikes} likesError={likesError} retryLikes={() => retryLikes(n => n + 1)}
         onNavigate={onNavigate}
         onRegistered={onCustomerAuthenticated}
         onProfileUpdated={onCustomerProfileUpdated}
@@ -537,7 +443,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
 
   return (
     <div>
-      <EditorialStorefront
+      {catalogueError && <div className="tb-service" role="alert">Catalogue unavailable. <button onClick={retryCatalogue}>Retry catalogue</button></div>}
+      {catalogueLoading && <div className="tb-service" role="status">Loading catalogue…</div>}
+      {!catalogueError && !catalogueLoading && !books.length && <div className="tb-service" role="status">No titles have been published yet.</div>}
+      <EditorialStorefront catalogueLoading={catalogueLoading}
         books={publishedBooks}
         categories={effectiveCategories}
         landingContent={landingContent}
@@ -546,7 +455,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         onNavigate={onNavigate}
         active={arriving || (!foreground && !readingBook)}
         onArrived={() => setEntryProduct(null)}
-        onBookDetails={(b) => openOverlay('/books/' + b.id, b.id)}
+        onBookDetails={(b) => { setDetail(b); openOverlay('/books/' + b.id, b.id); }}
         cartCount={cartCount}
         onCart={() => openOverlay('/cart')}
         customerUser={customerUser}
@@ -571,9 +480,10 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           onToggleLike={toggleLike}
         />
       )}
-      {productPath && !arriving && !selectedBook && (
+      {productPath && !arriving && !detailPending && !selectedBook && (
         <Modal isOpen onClose={closeOverlay} title="Title unavailable">
-          <p>This title is unavailable in the current catalogue.</p>
+          <p>{detailError ? "Book details could not be loaded." : "This title is unavailable in the current catalogue."}</p>
+          {detailError && <button onClick={() => retryDetail(n => n + 1)}>Retry details</button>}
           <button className="tb-link" onClick={() => onNavigate('/books')}>
             Browse books
           </button>
@@ -618,10 +528,11 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
           title={orderConfirmed ? 'Order confirmed' : 'Checkout details'}
           subtitle={
             orderConfirmed
-              ? 'Thank you for choosing Dotcom Publications'
-              : `Order Total: ₹${cartTotal.toLocaleString()} (${cartCount} titles)`
+              ? 'Order total ₹' + orderConfirmed.total_amount.toLocaleString('en-IN')
+              : `Order Total: ₹${cartTotal.toLocaleString()} (${cartCount} ${cartCount === 1 ? 'copy' : 'copies'} of ${cart.length} ${cart.length === 1 ? 'title' : 'titles'})`
           }
         >
+          {catalogueError && !orderConfirmed && <p role="alert">Catalogue unavailable. <button onClick={retryCatalogue}>Retry catalogue</button></p>}
           {orderConfirmed ? (
             <div className="text-center py-6 space-y-4">
               <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto border-2 border-emerald-300">
@@ -690,7 +601,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     id="checkout-phone"
                     autoComplete="tel"
                     type="tel"
-                    minLength={5}
+                    minLength={8}
                     required
                     placeholder="+91 98765 43210"
                     value={checkoutForm.phone}
@@ -708,7 +619,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   Email address (for order receipt) *
                 </label>
                 <input
-                  id="checkout-email"
+                  id="checkout-email" readOnly
                   autoComplete="email"
                   type="email"
                   placeholder="name@university.edu.in"
@@ -726,7 +637,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   Delivery address *
                 </label>
                 <textarea
-                  id="checkout-address"
+                  minLength={5} id="checkout-address"
                   autoComplete="street-address"
                   rows={2}
                   required
@@ -746,7 +657,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     City
                   </label>
                   <input
-                    id="checkout-city"
+                    id="checkout-city" required
                     autoComplete="address-level2"
                     type="text"
                     placeholder="New Delhi"
@@ -763,7 +674,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     State
                   </label>
                   <input
-                    id="checkout-state"
+                    id="checkout-state" required
                     autoComplete="address-level1"
                     type="text"
                     placeholder="Delhi"
@@ -780,7 +691,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                     PIN Code
                   </label>
                   <input
-                    id="checkout-pincode"
+                    id="checkout-pincode" required pattern="[1-9][0-9]{5}" maxLength={6}
                     autoComplete="postal-code"
                     type="text"
                     placeholder="110001"
@@ -831,7 +742,7 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
                   type="submit"
                   variant="primary"
                   size="lg"
-                  disabled={isSubmittingOrder}
+                  disabled={isSubmittingOrder || catalogueError || catalogueLoading}
                   className="w-full min-h-[48px] flex items-center justify-center gap-2 font-bold"
                 >
                   <CheckCircle2 className="w-4 h-4 text-[#181716]" />

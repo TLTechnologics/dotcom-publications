@@ -37,19 +37,23 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onRefreshStats }
     loadCategories();
   }, [search]);
 
+  const latest = React.useRef(0);
   const loadCategories = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const [hierarchical, flat] = await Promise.all([
         api.getCategories(false, search.trim() || undefined),
         api.getCategories(true),
       ]);
+      if (request !== latest.current) return;
       setCategories(hierarchical);
       setFlatCategories(flat);
     } catch {
+      if (request !== latest.current) return;
       toast.error('Failed to load categories');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 

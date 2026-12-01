@@ -29,6 +29,7 @@ import {
 interface DashboardPageProps {
   stats: DashboardStats | null;
   loading: boolean;
+  onRetry: () => void;
   onNavigate: (tab: NavigationTab) => void;
   onAddBook: () => void;
   onAddAuthor: () => void;
@@ -38,7 +39,7 @@ interface DashboardPageProps {
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   stats,
-  loading,
+  loading, onRetry,
   onNavigate,
   onAddBook,
   onAddAuthor,
@@ -48,21 +49,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [analytics, setAnalytics] = useState<DashboardAnalytics | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
 
-  useEffect(() => {
-    const fetchAnalytics = async () => {
+  const [analyticsError, setAnalyticsError] = useState(false);
+  const fetchAnalytics = async () => {
       setAnalyticsLoading(true);
+      setAnalyticsError(false);
       try {
         const data = await api.getDashboardAnalytics();
         setAnalytics(data);
       } catch (err) {
-        console.warn('Analytics loading note:', err);
+        setAnalyticsError(true);
       } finally {
         setAnalyticsLoading(false);
       }
     };
-    fetchAnalytics();
-  }, []);
+  useEffect(() => { fetchAnalytics(); }, []);
 
+  if (!loading && !stats) return <p role="alert">Dashboard data could not be loaded. <button onClick={onRetry}>Retry dashboard</button></p>;
   if (loading || !stats) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -214,7 +216,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       </div>
 
       {/* Analytics Row: Monthly Revenue Chart & Order Status Distribution */}
-      {analytics && (
+      {analyticsError && <p role="alert">Analytics could not be loaded. <button onClick={fetchAnalytics}>Retry analytics</button></p>}
+      {analyticsLoading && <p role="status">Loading analytics…</p>}
+      {analytics && !analyticsError && !analytics.monthly_revenue.length && <p>No orders to report yet.</p>}
+      {analytics && !analyticsError && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">
           {/* Monthly Revenue Bars (8 cols) */}
           <div className="lg:col-span-8 p-4 sm:p-6 rounded-lg bg-white border border-[#EAE3DE] shadow-none flex flex-col justify-between overflow-hidden">

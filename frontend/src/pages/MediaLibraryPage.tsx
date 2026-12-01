@@ -42,15 +42,19 @@ export const MediaLibraryPage: React.FC = () => {
     loadMedia();
   }, [search, category]);
 
+  const latest = React.useRef(0);
   const loadMedia = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const data = await api.getMediaItems(search.trim() || undefined, category !== 'all' ? category : undefined);
+      if (request !== latest.current) return;
       setItems(data);
     } catch {
+      if (request !== latest.current) return;
       toast.error('Failed to load media assets');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 
@@ -249,7 +253,7 @@ export const MediaLibraryPage: React.FC = () => {
             <span className="text-xs text-[#82777A] mt-1">Supports PNG, JPG, WebP up to 10MB</span>
             <input
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif"
               className="hidden"
               onChange={handleFileUpload}
               disabled={uploading}

@@ -584,7 +584,7 @@
 .tb-dock button {
   position: relative;
   isolation: isolate;
-  transform: translateY(calc((var(--dock-lift, 1) - 1) * -58px)) scale(var(--dock-lift, 1));
+  transform: none;
   transform-origin: center bottom;
   transition: transform .32s cubic-bezier(.2,.82,.25,1), color .2s ease, background-color .2s ease, box-shadow .2s ease;
   will-change: transform;
@@ -645,7 +645,7 @@
 }
 .tb-controls {
   position: absolute;
-  bottom: 65px;
+  bottom: 74px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -851,7 +851,7 @@
     font-size: 19px;
   }
   .tb-controls {
-    bottom: 62px;
+    bottom: 74px;
   }
   .tb-entry {
     max-height: 230px;
@@ -1042,9 +1042,22 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-dock, .tb-dock button, .tb-dock button::before, .tb-dock button svg {
+  .tb-dock { animation: none !important; transform: translateX(-50%); }
+  .tb-dock button, .tb-dock button::before, .tb-dock button svg {
     animation: none !important;
     transition: none !important;
     transform: none !important;
   }
+}
+
+.tb-service {
+  position: fixed; z-index: 20; top: .75rem; left: 50%; transform: translateX(-50%);
+  padding: .5rem .85rem; background: #fffaf0; color: #341621; border: 1px solid #a58c74;
+}
+.tb-service button { text-decoration: underline; }
+.tb-dock button:hover, .tb-dock button:focus-visible { transform: none; }
+@media (max-width: 640px) {
+  .tb-dock { width: max-content; max-width: calc(100% - 8px); overflow-x: auto; }
+  .tb-dock button { font-size: 12px; min-width: 44px; }
+  .tb-controls { bottom: calc(env(safe-area-inset-bottom) + 70px); }
 }

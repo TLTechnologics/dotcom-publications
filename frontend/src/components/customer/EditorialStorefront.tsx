@@ -11,9 +11,11 @@ import { ArrowLeft, ArrowRight, BookOpen, Heart, Home, Info, Mail, Search, Shopp
 import type { Book, Category, LandingPageContent, SiteSettings, User } from '../../types';
 import { Leaves, ProductCover, useBookInput, useMedia, useTurns } from './BookMechanics';
 import { AnimatedHeading } from './AnimatedHeading';
+import { api } from '../../services/api';
 import './textbook.css';
 
 interface Props {
+  catalogueLoading: boolean;
   books: Book[];
   categories: Category[];
   landingContent: LandingPageContent | null;
@@ -104,7 +106,7 @@ function PrintedBook({
   );
 }
 export function EditorialStorefront({
-  books,
+  books, catalogueLoading,
   categories,
   landingContent: content,
   siteSettings: settings,
@@ -131,20 +133,9 @@ export function EditorialStorefront({
   const focusSearch = useRef(false);
   const [letter, setLetter] = useState({ name: '', email: '', subject: '', message: '' });
   const root = useRef<HTMLElement>(null);
-  const catalogue = useMemo(() => {
-    const list = books.filter(
-      (b) =>
-        (!category || [b.category_id, b.subcategory_id].some((id) => String(id) === category)) &&
-        matches(b, filter),
-    );
-    if (sort === 'title') list.sort((a, b) => a.title.localeCompare(b.title));
-    if (sort === 'low' || sort === 'high')
-      list.sort((a, b) => (a.selling_price - b.selling_price) * (sort === 'low' ? 1 : -1));
-    if (sort === 'new')
-      list.sort((a, b) => (b.publication_year || 0) - (a.publication_year || 0) || b.id - a.id);
-    if (sort === 'featured') list.sort((a, b) => Number(b.is_featured) - Number(a.is_featured));
-    return list;
-  }, [books, category, filter, sort]);
+  const [batch, setBatch] = useState({ items: [] as Book[], total: 0, start: 0, query: '' });
+  const [batchError, setBatchError] = useState(false);
+  const [attempt, retry] = useState(0);
   const featured = useMemo(
     () =>
       preferred(
@@ -161,7 +152,7 @@ export function EditorialStorefront({
       ),
     [books, content],
   );
-  const pageCount = catalogueStart + Math.max(1, Math.ceil(catalogue.length / perPage));
+  const pageCount = catalogueStart + Math.max(1, Math.ceil(batch.total / perPage));
   const folio = (p: number) => (p >= catalogueStart ? p - catalogueStart + 1 : p + 1);
   const pathAt = (p: number) => {
     if (p >= catalogueStart) return '/books';
@@ -188,6 +179,20 @@ export function EditorialStorefront({
     pageCount - 1,
     reduced,
   );
+  const limit = perPage * stride;
+  const batchPage = Math.floor(Math.max(0, at - catalogueStart) / stride) + 1;
+  const queryKey = JSON.stringify([filter, category, sort, limit, batchPage]);
+  useEffect(() => {
+    if (catalogueLoading || (currentPath !== '/books' && currentPath !== '/search')) return;
+    let live = true;
+    setBatchError(false);
+    const sortColumn: Record<string, string> = {featured: 'is_featured', new: 'publication_year', low: 'selling_price', high: 'selling_price', title: 'title'};
+    api.getBooks({page: batchPage, limit, search: filter, category_id: Number(category) || undefined,
+      status: 'published', sort_by: sortColumn[sort], sort_order: ['low', 'title'].includes(sort) ? 'asc' : 'desc'})
+      .then(result => { if (live) setBatch({items: result.items, total: result.total, start: (batchPage - 1) * limit, query: queryKey}); })
+      .catch(() => { if (live) setBatchError(true); });
+    return () => { live = false; };
+  }, [currentPath, queryKey, attempt, catalogueLoading]);
   const pending = useRef<ReturnType<typeof setTimeout>[]>([]);
   const cancelIntro = () => {
     pending.current.forEach(clearTimeout);
@@ -411,10 +416,10 @@ export function EditorialStorefront({
                 'Academic textbooks, research monographs and educational resources.'}
             </p>
             {action('Browse academic books', '/books')}
-            <div className="tb-account-actions">
+            {customerUser ? action("Reader profile", "/profile") : <div className="tb-account-actions">
               <button className="tb-link" onClick={() => onNavigate('/register')}>Create an account <ArrowRight size={17} /></button>
               <button className="tb-account-signin" onClick={() => onNavigate('/login')}>Sign in</button>
-            </div>
+            </div>}
           </div>
         );
       case firstLeaf('featured'):
@@ -527,12 +532,12 @@ export function EditorialStorefront({
   };
   const listLeaf = (p: number) => {
     const n = p - catalogueStart,
-      list = catalogue,
+      list = batch.items,
       first = n === 0;
     return (
       <div className="tb-list-page">
         {header(first ? 'Book Store' : 'Catalogue')}
-        {first && (
+        {(single || n % stride === 0) && (
           <div className="tb-filters">
             <label className="tb-query">
               <Search size={16} />
@@ -572,14 +577,14 @@ export function EditorialStorefront({
             </div>
           </div>
         )}
-        {list.length > 0 ? (
+        {batchError ? <p role="alert">Catalogue unavailable. <button onClick={() => retry(n => n + 1)}>Retry</button></p> : batch.query !== queryKey ? <p role="status">Loading titles…</p> : list.length > 0 ? (
           <>
             <small className="tb-count">
-              {n * perPage < list.length
-                ? `Titles ${n * perPage + 1}–${Math.min(list.length, (n + 1) * perPage)} of ${list.length}`
+              {n * perPage < batch.total
+                ? `Titles ${n * perPage + 1}–${Math.min(batch.total, (n + 1) * perPage)} of ${batch.total}`
                 : 'End of results'}
             </small>
-            {rows(list.slice(n * perPage, (n + 1) * perPage))}
+            {rows(list.slice(n * perPage - batch.start, (n + 1) * perPage - batch.start))}
           </>
         ) : (
           <p>No matching titles. Try another search or subject.</p>
@@ -639,6 +644,15 @@ export function EditorialStorefront({
         <button className="tb-button" disabled={!email}>
           Prepare email <ArrowRight size={15} />
         </button>
+        <button type="button" className="tb-link" onClick={() => {
+          const draft = [email && 'To: ' + email, letter.subject, letter.message, letter.name, letter.email].filter(Boolean).join('\n\n');
+          const url = URL.createObjectURL(new Blob([draft], {type: 'text/plain;charset=utf-8'}));
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'publisher-inquiry.txt';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }}>Download draft</button>
         <small>
           {email ? 'Send your message from your email app.' : 'A contact email is currently unavailable.'}
         </small>
@@ -711,7 +725,7 @@ export function EditorialStorefront({
                 <i />
               </div>
             </div>
-            <div className="tb-endpaper" aria-hidden="true">
+            <div className="tb-endpaper" inert aria-hidden="true">
               {!single && render(0)}
             </div>
           </div>
@@ -743,21 +757,6 @@ export function EditorialStorefront({
       <nav
         className="tb-dock"
         aria-label="Book navigation"
-        onPointerMove={(event) => {
-          if (event.pointerType !== 'mouse') return;
-          const buttons = event.currentTarget.querySelectorAll<HTMLElement>('button');
-          buttons.forEach((button) => {
-            const rect = button.getBoundingClientRect();
-            const distance = Math.abs(event.clientX - (rect.left + rect.width / 2));
-            const influence = Math.max(0, 1 - distance / 105);
-            button.style.setProperty('--dock-lift', String(1 + influence * 0.3));
-          });
-        }}
-        onPointerLeave={(event) => {
-          event.currentTarget.querySelectorAll<HTMLElement>('button').forEach((button) =>
-            button.style.removeProperty('--dock-lift'),
-          );
-        }}
       >
         {navigationDock.map((d) => (
           <button
@@ -775,18 +774,6 @@ export function EditorialStorefront({
         ))}
       </nav>
     </main>
-  );
-}
-function matches(book: Book, query: string) {
-  const term = query.trim().toLowerCase();
-  return (
-    !term ||
-    [book.title, book.subtitle, book.isbn, book.subject, book.category_name, authors(book)].some((v) =>
-      v?.toLowerCase().includes(term),
-    ) ||
-    (!!book.isbn &&
-      /^[\dXx\s-]+$/.test(term) &&
-      book.isbn.replace(/[-\s]/g, '').includes(term.replace(/[-\s]/g, '')))
   );
 }
 function preferred(ids: number[] | undefined, list: Book[]) {

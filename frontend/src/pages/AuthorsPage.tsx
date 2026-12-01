@@ -41,15 +41,19 @@ export const AuthorsPage: React.FC<AuthorsPageProps> = ({ onRefreshStats, onView
     loadAuthors();
   }, [search]);
 
+  const latest = React.useRef(0);
   const loadAuthors = async () => {
+    const request = ++latest.current;
     setLoading(true);
     try {
       const data = await api.getAuthors(search.trim() || undefined);
+      if (request !== latest.current) return;
       setAuthors(data);
     } catch {
+      if (request !== latest.current) return;
       toast.error('Failed to load authors');
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
 

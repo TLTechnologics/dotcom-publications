@@ -1,5 +1,7 @@
 import os
-import shutil
+import io
+import warnings
+from PIL import Image, UnidentifiedImageError
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, status
@@ -19,16 +21,15 @@ except ImportError:
     from app.schemas.schemas import MediaResponse
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.svg', '.gif'}
+ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
 
 router = APIRouter(prefix="/media", tags=["Media"])
-
-os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
 @router.get("", response_model=List[MediaResponse])
 def get_media_items(
     search: Optional[str] = None,
     category: Optional[str] = None,
+    current_admin: User = Depends(require_content_manager),
     db: Session = Depends(get_db)
 ):
     """Retrieve media gallery assets with optional category filtering and search."""
@@ -61,7 +62,7 @@ async def upload_media(
         )
 
     # Validate file size
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_FILE_SIZE + 1)
     file_size = len(file_bytes)
     if file_size > MAX_FILE_SIZE:
         raise HTTPException(
@@ -69,8 +70,19 @@ async def upload_media(
             detail=f"File exceeds maximum allowed upload size of 10MB ({file_size / (1024 * 1024):.1f}MB uploaded)."
         )
 
-    safe_basename = os.path.basename(file.filename or "upload").replace(' ', '_')
-    unique_filename = f"{uuid.uuid4().hex[:12]}_{safe_basename}"
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(file_bytes)) as image:
+                if image.format != Image.registered_extensions().get(ext):
+                    raise ValueError("Format mismatch")
+                mime = Image.MIME[image.format]
+                image.verify()
+            with Image.open(io.BytesIO(file_bytes)) as image:
+                image.load()
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(400, "Invalid or unsupported image.")
+    unique_filename = uuid.uuid4().hex + ext
     file_url = None
 
     # Option A: Cloud persistent upload to Supabase Storage
@@ -85,7 +97,7 @@ async def upload_media(
                 headers={
                     "apikey": settings.SUPABASE_KEY,
                     "Authorization": f"Bearer {settings.SUPABASE_KEY}",
-                    "Content-Type": file.content_type or "application/octet-stream",
+                    "Content-Type": mime,
                     "x-upsert": "true",
                 },
                 method="POST"
@@ -93,11 +105,13 @@ async def upload_media(
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if resp.status in (200, 201):
                     file_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/public/{bucket}/{unique_filename}"
-        except Exception as e:
-            print(f"Supabase storage note (falling back to local): {e}")
+        except (OSError, ValueError):
+            raise HTTPException(503, "Media storage temporarily unavailable.")
 
     # Option B: Fallback to local /tmp or uploads directory
     if not file_url:
+        if not settings.LOCAL_STORAGE or settings.SUPABASE_URL:
+            raise HTTPException(503, "Media storage temporarily unavailable.")
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
         file_path = os.path.join(settings.UPLOAD_DIR, unique_filename)
         with open(file_path, "wb") as buffer:
@@ -109,7 +123,7 @@ async def upload_media(
         original_name=file.filename,
         url=file_url,
         file_size=file_size,
-        mime_type=file.content_type,
+        mime_type=mime,
         category=category
     )
     db.add(media)
