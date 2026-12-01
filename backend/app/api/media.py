@@ -1,6 +1,9 @@
 import os
 import io
 import warnings
+import logging
+import urllib.error
+import urllib.request
 from PIL import Image, UnidentifiedImageError
 import uuid
 from typing import List, Optional
@@ -24,6 +27,18 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
 
 router = APIRouter(prefix="/media", tags=["Media"])
+logger = logging.getLogger(__name__)
+
+
+def storage_headers(mime: Optional[str] = None) -> dict[str, str]:
+    """New Supabase secret keys go only in apikey; legacy JWT keys also need bearer auth."""
+    key = settings.SUPABASE_KEY
+    headers = {"apikey": key}
+    if not key.startswith("sb_secret_"):
+        headers["Authorization"] = f"Bearer {key}"
+    if mime:
+        headers["Content-Type"] = mime
+    return headers
 
 @router.get("", response_model=List[MediaResponse])
 def get_media_items(
@@ -86,32 +101,43 @@ async def upload_media(
     file_url = None
 
     # Option A: Cloud persistent upload to Supabase Storage
+    if not settings.LOCAL_STORAGE and (not settings.SUPABASE_URL or not settings.SUPABASE_KEY):
+        raise HTTPException(503, "Media storage is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in Vercel Production, then redeploy.")
+    if settings.SUPABASE_KEY.startswith("sb_publishable_"):
+        raise HTTPException(503, "Media upload needs a server-side Supabase secret key, not a publishable key.")
+
     if settings.SUPABASE_URL and settings.SUPABASE_KEY:
         try:
-            import urllib.request
             bucket = settings.SUPABASE_STORAGE_BUCKET or "media"
             upload_endpoint = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket}/{unique_filename}"
             req = urllib.request.Request(
                 upload_endpoint,
                 data=file_bytes,
-                headers={
-                    "apikey": settings.SUPABASE_KEY,
-                    "Authorization": f"Bearer {settings.SUPABASE_KEY}",
-                    "Content-Type": mime,
-                    "x-upsert": "true",
-                },
+                headers=storage_headers(mime),
                 method="POST"
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if resp.status in (200, 201):
                     file_url = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/public/{bucket}/{unique_filename}"
-        except (OSError, ValueError):
-            raise HTTPException(503, "Media storage temporarily unavailable.")
+                else:
+                    raise HTTPException(503, f"Supabase Storage returned unexpected status {resp.status}.")
+        except urllib.error.HTTPError as exc:
+            logger.warning("Supabase Storage upload rejected with HTTP %s", exc.code)
+            if exc.code in (401, 403):
+                raise HTTPException(503, "Supabase rejected the storage key. Check the Production secret key and redeploy.") from exc
+            if exc.code == 404:
+                raise HTTPException(503, f"Supabase Storage bucket '{bucket}' was not found. Create the public bucket or correct SUPABASE_STORAGE_BUCKET.") from exc
+            if exc.code == 413:
+                raise HTTPException(413, "Image exceeds the Supabase Storage bucket size limit.") from exc
+            raise HTTPException(503, f"Supabase Storage rejected upload (HTTP {exc.code}). Check the bucket settings and function logs.") from exc
+        except (OSError, ValueError) as exc:
+            logger.warning("Supabase Storage upload could not connect: %s", type(exc).__name__)
+            raise HTTPException(503, "Could not reach Supabase Storage. Check SUPABASE_URL and Vercel function logs.") from exc
 
     # Option B: Fallback to local /tmp or uploads directory
     if not file_url:
         if not settings.LOCAL_STORAGE or settings.SUPABASE_URL:
-            raise HTTPException(503, "Media storage temporarily unavailable.")
+            raise HTTPException(503, "Media storage is not configured. Set SUPABASE_URL and SUPABASE_SECRET_KEY in Vercel Production, then redeploy.")
         os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
         file_path = os.path.join(settings.UPLOAD_DIR, unique_filename)
         with open(file_path, "wb") as buffer:
@@ -167,15 +193,11 @@ def delete_media(
     # 2. If stored in Supabase Storage, purge cloud object
     if settings.SUPABASE_URL and settings.SUPABASE_KEY and (settings.SUPABASE_URL in media.url):
         try:
-            import urllib.request
             bucket = settings.SUPABASE_STORAGE_BUCKET or "media"
             delete_endpoint = f"{settings.SUPABASE_URL.rstrip('/')}/storage/v1/object/{bucket}/{media.filename}"
             req = urllib.request.Request(
                 delete_endpoint,
-                headers={
-                    "apikey": settings.SUPABASE_KEY,
-                    "Authorization": f"Bearer {settings.SUPABASE_KEY}",
-                },
+                headers=storage_headers(),
                 method="DELETE"
             )
             with urllib.request.urlopen(req, timeout=10) as resp:

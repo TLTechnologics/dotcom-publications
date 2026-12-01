@@ -368,7 +368,8 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertEqual(first.get("/api/auth/me").status_code,401)
 
     def test_11_storage_failure(self):
-        from unittest.mock import patch
+        from unittest.mock import MagicMock, patch
+        from urllib.error import HTTPError
         from backend.app.models.models import Media
         image = io.BytesIO()
         Image.new("RGB",(1,1)).save(image,format="PNG")
@@ -376,6 +377,24 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
             self.assertEqual(client.post("/api/media/upload", files={"file":(name,data,mime)}).status_code,400)
         with patch.object(settings, "SUPABASE_URL", "http://storage.invalid"), patch.object(settings, "SUPABASE_KEY", "fixture"), patch("urllib.request.urlopen", side_effect=OSError):
             self.assertEqual(client.post("/api/media/upload", files={"file":("ok.png",image.getvalue(),"image/png")}).status_code,503)
+        with patch.object(settings, "LOCAL_STORAGE", False), patch.object(settings, "SUPABASE_URL", ""), patch.object(settings, "SUPABASE_KEY", ""):
+            result = client.post("/api/media/upload", files={"file":("ok.png",image.getvalue(),"image/png")})
+            self.assertEqual(result.status_code, 503)
+            self.assertIn("SUPABASE_SECRET_KEY", result.json()["detail"])
+        with patch.object(settings, "SUPABASE_URL", "https://project.supabase.co"), patch.object(settings, "SUPABASE_KEY", "sb_secret_fixture"), patch("urllib.request.urlopen", side_effect=HTTPError("https://project.supabase.co", 403, "Forbidden", None, None)):
+            result = client.post("/api/media/upload", files={"file":("ok.png",image.getvalue(),"image/png")})
+            self.assertEqual(result.status_code, 503)
+            self.assertIn("storage key", result.json()["detail"])
+        response = MagicMock()
+        response.__enter__.return_value.status = 201
+        with patch.object(settings, "SUPABASE_URL", "https://project.supabase.co"), patch.object(settings, "SUPABASE_KEY", "sb_secret_fixture"), patch("urllib.request.urlopen", return_value=response) as upload:
+            result = client.post("/api/media/upload", files={"file":("ok.png",image.getvalue(),"image/png")})
+            self.assertEqual(result.status_code, 201)
+            request = upload.call_args.args[0]
+            self.assertEqual(request.get_header("Apikey"), "sb_secret_fixture")
+            self.assertIsNone(request.get_header("Authorization"))
+            self.assertIn("/storage/v1/object/public/media/", result.json()["url"])
+        client.delete(f"/api/media/{result.json()['id']}")
         with SessionLocal() as db:
             self.assertEqual(db.query(Media).count(),0)
 

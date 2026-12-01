@@ -47,7 +47,9 @@ class Settings(BaseModel):
     
     # Supabase Storage & API credentials (optional for cloud storage uploads)
     SUPABASE_URL: str = os.getenv("SUPABASE_URL", "")
-    SUPABASE_KEY: str = os.getenv("SUPABASE_KEY", os.getenv("SUPABASE_ANON_KEY", os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")))
+    # Storage writes require a server-side key. Never fall back to an anonymous key.
+    SUPABASE_KEY: str = (os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+                         or os.getenv("SUPABASE_KEY") or "")
     SUPABASE_STORAGE_BUCKET: str = os.getenv("SUPABASE_STORAGE_BUCKET", "media")
 
     # In serverless Vercel environment, local files can only be written to /tmp
