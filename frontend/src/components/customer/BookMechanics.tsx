@@ -269,7 +269,7 @@ export function Leaves({
 }
 
 export function usableCover(src?: string | null) {
-  return src && !/placeholder|placehold\.co|unsplash\.com|\/covers\/computational-mathematics\.(jpg|webp)/i.test(src);
+  return src && !/placeholder|placehold\.co|unsplash\.com|\/covers\/(clinical-neuroanatomy|clinical-psychology|computational-mathematics|environmental-law|macroeconomic-modeling|modern-deep-learning)\.(jpg|webp)/i.test(src);
 }
 
 export function ProductCover({ src, title }: { src?: string | null; title: string }) {

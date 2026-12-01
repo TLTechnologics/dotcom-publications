@@ -56,7 +56,7 @@ export const AuthorDetailModal: React.FC<AuthorDetailModalProps> = ({
           <img
             src={
               author.profile_picture ||
-              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'
+              '/logo.jpg'
             }
             alt={author.name}
             className="w-20 h-20 rounded-md object-cover border border-[#EAE3DE] shadow-sm shrink-0"
@@ -120,7 +120,7 @@ export const AuthorDetailModal: React.FC<AuthorDetailModalProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={b.cover_image || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100&auto=format&fit=crop&q=80'}
+                      src={b.cover_image || '/logo.jpg'}
                       alt={b.title}
                       className="w-10 h-14 object-cover rounded shadow-sm shrink-0 border border-[#EAE3DE]"
                     />

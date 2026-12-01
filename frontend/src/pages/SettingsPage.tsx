@@ -30,10 +30,10 @@ export const SettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<SiteSettings>({
     company_name: 'Dotcom Publications',
     logo_url: '',
-    description: 'Educational and Academic Book Publisher',
-    contact_email: 'contact@dotcompublications.com',
-    phone: '+91 11 4567 8900',
-    address: 'Knowledge Park III, Institutional Area, Greater Noida, Delhi NCR, India',
+    description: '',
+    contact_email: '',
+    phone: '',
+    address: '',
     social_links: {
       twitter: '',
       linkedin: '',

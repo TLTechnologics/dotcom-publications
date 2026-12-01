@@ -136,7 +136,7 @@ export const AuthorsPage: React.FC<AuthorsPageProps> = ({ onRefreshStats, onView
                   <img
                     src={
                       author.profile_picture ||
-                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80'
+                      '/logo.jpg'
                     }
                     alt={author.name}
                     className="w-14 h-14 rounded-full object-cover border border-[#EAE3DE] shadow-sm shrink-0"

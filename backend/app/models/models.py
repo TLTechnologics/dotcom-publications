@@ -159,19 +159,19 @@ class LandingPage(Base):
     __tablename__ = "landing_pages"
 
     id = Column(Integer, primary_key=True, default=1)
-    hero_heading = Column(String(300), default="Advancing Knowledge Through Academic Excellence")
-    hero_description = Column(Text, default="Dotcom Publications brings you peer-reviewed academic textbooks, monographs, and educational resources trusted by leading institutions and scholars worldwide.")
+    hero_heading = Column(String(300), default="")
+    hero_description = Column(Text, default="")
     hero_image = Column(Text, nullable=True)
     featured_book_ids = Column(Text, default="[]")  # JSON list of book IDs
     latest_publications = Column(Text, default="[]")  # JSON list of book IDs
     popular_categories = Column(Text, default="[]")  # JSON list of category IDs
     about_title = Column(String(300), default="About Dotcom Publications")
-    about_description = Column(Text, default="Established as a premier academic imprint, Dotcom Publications is dedicated to high-calibre pedagogical literature, cutting-edge scholarly research, and empowering students and researchers across disciplines.")
-    about_stats = Column(Text, default='[{"label":"Published Titles","value":"500+"},{"label":"Contributing Scholars","value":"180+"},{"label":"Partner Universities","value":"65+"},{"label":"Global Readers","value":"250K+"}]')
-    contact_email = Column(String(255), default="editor@dotcompublications.com")
-    contact_phone = Column(String(100), default="+91 11 4567 8900")
-    contact_address = Column(Text, default="Knowledge Park III, Institutional Area, Greater Noida, Delhi NCR, India")
-    footer_text = Column(Text, default="© 2026 Dotcom Publications. All Rights Reserved.")
+    about_description = Column(Text, default="")
+    about_stats = Column(Text, default="[]")
+    contact_email = Column(String(255), default="")
+    contact_phone = Column(String(100), default="")
+    contact_address = Column(Text, default="")
+    footer_text = Column(Text, default="")
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 class SiteSettings(Base):
@@ -180,11 +180,11 @@ class SiteSettings(Base):
     id = Column(Integer, primary_key=True, default=1)
     company_name = Column(String(255), default="Dotcom Publications")
     logo_url = Column(Text, nullable=True)
-    description = Column(Text, default="Educational and Academic Book Publisher")
-    contact_email = Column(String(255), default="contact@dotcompublications.com")
-    phone = Column(String(100), default="+91 11 4567 8900")
-    address = Column(Text, default="Knowledge Park III, Institutional Area, Greater Noida, Delhi NCR, India")
-    social_links = Column(Text, default='{"twitter":"https://twitter.com/dotcombooks","linkedin":"https://linkedin.com/company/dotcom-publications","facebook":"https://facebook.com/dotcombooks","instagram":"https://instagram.com/dotcombooks"}')
+    description = Column(Text, default="")
+    contact_email = Column(String(255), default="")
+    phone = Column(String(100), default="")
+    address = Column(Text, default="")
+    social_links = Column(Text, default="{}")
     currency = Column(String(10), default="INR")
     catalogue_download_url = Column(Text, nullable=True)
     maintenance_mode = Column(Boolean, default=False)

@@ -42,7 +42,7 @@ def publication_page(book_id: int, db: Session = Depends(get_db)):
     if book.authors:
         data["author"] = [{"@type": "Person", "name": a.name} for a in book.authors]
     cover = book.cover_image or ""
-    if cover and not any(marker in cover.lower() for marker in ("placeholder", "placehold.co", "unsplash.com", "/covers/computational-mathematics.")):
+    if cover and not any(marker in cover.lower() for marker in ("placeholder", "placehold.co", "unsplash.com", "/covers/clinical-neuroanatomy.", "/covers/clinical-psychology.", "/covers/computational-mathematics.", "/covers/environmental-law.", "/covers/macroeconomic-modeling.", "/covers/modern-deep-learning.")):
         image_url = urljoin(base + "/", cover)
         if urlsplit(image_url).scheme in {"https", "http"}:
             data["image"] = image_url

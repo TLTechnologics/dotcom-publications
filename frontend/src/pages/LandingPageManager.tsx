@@ -255,7 +255,7 @@ export const LandingPageManager: React.FC<LandingPageManagerProps> = ({ books, c
                   }`}
                 >
                   <img
-                    src={book.cover_image || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=80&auto=format&fit=crop&q=80'}
+                    src={book.cover_image || '/logo.jpg'}
                     alt={book.title}
                     className="w-10 h-14 object-cover rounded shadow-sm border border-[#EAE3DE] shrink-0"
                   />

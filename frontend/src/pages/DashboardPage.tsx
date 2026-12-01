@@ -366,7 +366,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 >
                   <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
                     <img
-                      src={book.cover_image || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100&auto=format&fit=crop&q=80'}
+                      src={book.cover_image || '/logo.jpg'}
                       alt={book.title}
                       className="w-11 h-15 sm:w-12 sm:h-16 object-cover rounded-lg shadow-none border border-[#EAE3DE] shrink-0"
                     />
@@ -435,7 +435,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="p-3 sm:p-3.5 rounded-md border border-[#EAE3DE] bg-[#FAF8F3] hover:bg-white hover:border-[#651C32] hover:shadow-none transition-all cursor-pointer group flex items-start gap-3"
                 >
                   <img
-                    src={book.cover_image || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=100&auto=format&fit=crop&q=80'}
+                    src={book.cover_image || '/logo.jpg'}
                     alt={book.title}
                     className="w-12 h-18 sm:w-14 sm:h-20 object-cover rounded-lg shadow-none border border-[#EAE3DE] shrink-0"
                   />

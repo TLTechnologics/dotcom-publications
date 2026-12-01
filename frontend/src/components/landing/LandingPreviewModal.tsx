@@ -125,7 +125,7 @@ export const LandingPreviewModal: React.FC<LandingPreviewModalProps> = ({
               >
                 <div className="aspect-[2/3] overflow-hidden bg-[#FAF8F3] relative">
                   <img
-                    src={b.cover_image || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=400&auto=format&fit=crop&q=80'}
+                    src={b.cover_image || '/logo.jpg'}
                     alt={b.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />

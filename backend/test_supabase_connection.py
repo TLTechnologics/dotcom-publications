@@ -56,10 +56,10 @@ def test_connection():
 
         # 3. Clean initialization
         with SessionLocal() as db:
-            init_database(db, wipe_dummy=False)
+            init_database(db)
 
         print("\n" + "=" * 70)
-        print("[READY] Database is fully operational with ZERO dummy data.")
+        print("[READY] Database schema and empty site configuration are operational.")
         print("=" * 70)
         return True
 
