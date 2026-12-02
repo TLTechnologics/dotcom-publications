@@ -31,6 +31,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [parentId, setParentId] = useState<number | undefined>(undefined);
+  const [isDraft, setIsDraft] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
 
@@ -41,12 +42,14 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
       setDescription(categoryToEdit.description || '');
       setImageUrl(categoryToEdit.image_url || '');
       setParentId(categoryToEdit.parent_id || undefined);
+      setIsDraft(categoryToEdit.is_draft);
     } else {
       setName('');
       setSlug('');
       setDescription('');
       setImageUrl('');
       setParentId(undefined);
+      setIsDraft(true);
     }
     setErrors({});
   }, [categoryToEdit, isOpen]);
@@ -82,15 +85,12 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
         description: description.trim() || undefined,
         image_url: imageUrl.trim() || undefined,
         parent_id: parentId ? Number(parentId) : null,
+        is_draft: isDraft,
       };
 
-      if (categoryToEdit) {
-        await api.updateCategory(categoryToEdit.id, payload);
-        toast.success('Category Updated', `Discipline "${name}" updated successfully`);
-      } else {
-        await api.createCategory(payload);
-        toast.success('Category Created', `"${name}" added to academic taxonomy`);
-      }
+      const saved = categoryToEdit ? await api.updateCategory(categoryToEdit.id, payload) : await api.createCategory(payload);
+      toast.success(saved.is_draft ? 'Category draft saved' : 'Category published',
+        saved.publish_blockers?.length ? `Complete: ${saved.publish_blockers.join(', ')}` : name);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -183,6 +183,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
           </div>
 
           <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-[#EAE3DE]">
+            <label className="mr-auto text-sm"><input type="checkbox" checked={!isDraft} onChange={(e) => setIsDraft(!e.target.checked)} /> Publish category</label>
             <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
               Cancel
             </Button>

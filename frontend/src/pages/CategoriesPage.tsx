@@ -150,6 +150,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onRefreshStats }
                       <h3 className="text-sm font-serif font-bold text-[#292326] truncate">
                         {parent.name}
                       </h3>
+                      <span className="text-[10px] font-semibold text-[#651C32]">{parent.is_draft ? 'Draft' : 'Published'}</span>
                       <span className="text-[10px] bg-[#FAF8F3] text-[#82777A] font-mono px-2 py-0.5 rounded-md border border-[#EAE3DE]">
                         /{parent.slug}
                       </span>
@@ -210,6 +211,7 @@ export const CategoriesPage: React.FC<CategoriesPageProps> = ({ onRefreshStats }
                           <span className="text-xs font-medium text-[#292326] group-hover:text-[#651C32]">
                             {sub.name}
                           </span>
+                          <span className="text-[10px] text-[#651C32] ml-1">{sub.is_draft ? 'Draft' : 'Published'}</span>
                           <span className="text-[10px] font-mono text-[#82777A] ml-2">
                             {sub.slug}
                           </span>

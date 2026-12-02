@@ -77,6 +77,7 @@ class AuthorBase(BaseModel):
     bio: Optional[str] = None
     email: Optional[str] = None
     website: Optional[str] = None
+    is_draft: bool = True
 
 class AuthorCreate(AuthorBase):
     pass
@@ -87,9 +88,11 @@ class AuthorUpdate(BaseModel):
     bio: Optional[str] = None
     email: Optional[str] = None
     website: Optional[str] = None
+    is_draft: Optional[bool] = None
 
 class AuthorResponse(AuthorBase):
     id: int
+    publish_blockers: List[str] = []
     books_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -106,6 +109,7 @@ class PublisherBase(BaseModel):
     phone: Optional[str] = None
     address: Optional[str] = None
     website: Optional[str] = None
+    is_draft: bool = True
 
 class PublisherCreate(PublisherBase):
     pass
@@ -118,9 +122,11 @@ class PublisherUpdate(BaseModel):
     phone: Optional[str] = None
     address: Optional[str] = None
     website: Optional[str] = None
+    is_draft: Optional[bool] = None
 
 class PublisherResponse(PublisherBase):
     id: int
+    publish_blockers: List[str] = []
     books_count: int = 0
     created_at: datetime
 
@@ -134,6 +140,7 @@ class CategoryBase(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = None
     parent_id: Optional[int] = None
+    is_draft: bool = True
 
 class CategoryCreate(CategoryBase):
     pass
@@ -144,9 +151,11 @@ class CategoryUpdate(BaseModel):
     description: Optional[str] = None
     image_url: Optional[str] = None
     parent_id: Optional[int] = None
+    is_draft: Optional[bool] = None
 
 class CategoryResponse(CategoryBase):
     id: int
+    publish_blockers: List[str] = []
     parent_name: Optional[str] = None
     books_count: int = 0
     subcategories: List['CategoryResponse'] = []
@@ -176,10 +185,12 @@ class BookBase(BaseModel):
     subcategory_id: Optional[int] = None
 
     selling_price: float = Field(0.0, ge=0.0)
-    mrp: float = Field(0.0, ge=0.0)
+    cost_price: Optional[float] = Field(None, ge=0.0)
+    discount_percent: float = Field(0.0, ge=0.0, lt=100.0)
+    stock_quantity: Optional[int] = Field(None, ge=0)
     currency: str = "INR"
 
-    is_draft: bool = False
+    is_draft: bool = True
     is_featured: bool = False
     availability_status: str = "in_stock"
     seo_title: Optional[str] = None
@@ -207,8 +218,10 @@ class BookUpdate(BaseModel):
     category_id: Optional[int] = None
     subcategory_id: Optional[int] = None
 
-    selling_price: Optional[float] = None
-    mrp: Optional[float] = None
+    selling_price: Optional[float] = Field(None, ge=0.0)
+    cost_price: Optional[float] = Field(None, ge=0.0)
+    discount_percent: Optional[float] = Field(None, ge=0.0, lt=100.0)
+    stock_quantity: Optional[int] = Field(None, ge=0)
     currency: Optional[str] = None
 
     is_draft: Optional[bool] = None
@@ -225,6 +238,8 @@ class BookAuthorBrief(BaseModel):
 
 class BookResponse(BookBase):
     id: int
+    effective_price: float
+    publish_blockers: List[str] = []
     authors: List[BookAuthorBrief] = []
     publisher_name: Optional[str] = None
     category_name: Optional[str] = None
@@ -399,6 +414,15 @@ class TopSellingBook(BaseModel):
     units_sold: int
     total_revenue: float
 
+class SalesMetric(BaseModel):
+    id: int
+    name: str
+    units_sold: int = 0
+    order_count: int = 0
+    units_last_30_days: int = 0
+    revenue: float = 0
+    gross_profit: Optional[float] = None
+
 class DashboardStats(BaseModel):
     total_books: int
     published_books: int
@@ -414,6 +438,7 @@ class DashboardStats(BaseModel):
     cancelled_orders: int = 0
     recently_added_books: List[BookResponse] = []
     featured_books: List[BookResponse] = []
+    low_stock_books: List[BookResponse] = []
     recent_activity: List[ActivityLogResponse] = []
 
 class RecentOrder(BaseModel):
@@ -428,4 +453,8 @@ class DashboardAnalytics(BaseModel):
     monthly_revenue: List[MonthlyRevenueItem] = []
     order_status_distribution: List[OrderStatusCount] = []
     top_selling_books: List[TopSellingBook] = []
+    book_sales: List[SalesMetric] = []
+    author_sales: List[SalesMetric] = []
+    publisher_sales: List[SalesMetric] = []
+    gross_profit: Optional[float] = None
     recent_orders: List[RecentOrder] = []

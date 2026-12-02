@@ -9,11 +9,15 @@ try:
     from backend.app.core.deps import require_content_manager, get_optional_user
     from backend.app.models.models import Book, Author, Publisher, Category, ActivityLog, User, LandingPage
     from backend.app.schemas.schemas import BookCreate, BookUpdate, BookResponse, BookAuthorBrief
+    from backend.app.core.pricing import customer_price
+    from backend.app.core.publishing import missing_author, missing_publisher, missing_category
 except ImportError:
     from app.core.database import get_db
     from app.core.deps import require_content_manager, get_optional_user
     from app.models.models import Book, Author, Publisher, Category, ActivityLog, User, LandingPage
     from app.schemas.schemas import BookCreate, BookUpdate, BookResponse, BookAuthorBrief
+    from app.core.pricing import customer_price
+    from app.core.publishing import missing_author, missing_publisher, missing_category
 
 router = APIRouter(prefix="/books", tags=["Books"])
 
@@ -27,7 +31,32 @@ def sanitize_html(text: Optional[str]) -> Optional[str]:
     cleaned = re.sub(r'on\w+\s*=', '', cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
-def serialize_book(book: Book) -> BookResponse:
+def publication_blockers(book: Book) -> list[str]:
+    missing = []
+    for label, value in (("title", book.title), ("description", book.short_description or book.full_description),
+                         ("cover", book.cover_image), ("ISBN", book.isbn)):
+        if not value or not str(value).strip():
+            missing.append(label)
+    if not book.authors or any(author.is_draft or missing_author(author) for author in book.authors):
+        missing.append("published author")
+    if not book.publisher or book.publisher.is_draft or missing_publisher(book.publisher):
+        missing.append("published publisher")
+    if not book.category or book.category.is_draft or missing_category(book.category):
+        missing.append("published category")
+    if book.subcategory_id and (not book.subcategory or book.subcategory.is_draft or missing_category(book.subcategory)):
+        missing.append("published subcategory")
+    if book.selling_price is None or book.selling_price <= 0:
+        missing.append("selling price")
+    if book.cost_price is None or book.cost_price <= 0:
+        missing.append("cost price")
+    if book.selling_price is not None and customer_price(book.selling_price, book.discount_percent) <= 0:
+        missing.append("customer price")
+    if book.stock_quantity is None or book.stock_quantity < 0:
+        missing.append("stock quantity")
+    return missing
+
+
+def serialize_book(book: Book, include_cost: bool = False) -> BookResponse:
     additional = []
     if book.additional_images:
         try:
@@ -62,7 +91,11 @@ def serialize_book(book: Book) -> BookResponse:
         subcategory_id=book.subcategory_id,
         subcategory_name=book.subcategory.name if book.subcategory else None,
         selling_price=float(book.selling_price),
-        mrp=float(book.mrp),
+        cost_price=float(book.cost_price) if include_cost and book.cost_price is not None else None,
+        discount_percent=float(book.discount_percent or 0),
+        stock_quantity=book.stock_quantity,
+        effective_price=float(customer_price(book.selling_price, book.discount_percent)),
+        publish_blockers=publication_blockers(book) if include_cost else [],
         currency=book.currency,
         is_draft=book.is_draft,
         is_featured=book.is_featured,
@@ -141,7 +174,8 @@ def get_books(
         query = query.filter(Book.is_featured == is_featured)
 
     # Sorting
-    sort_column = getattr(Book, sort_by) if sort_by in {"created_at", "updated_at", "title", "selling_price", "publication_year", "is_featured", "id"} else Book.created_at
+    sort_column = (Book.selling_price * (100 - Book.discount_percent) / 100) if sort_by == "selling_price" else (
+        getattr(Book, sort_by) if sort_by in {"created_at", "updated_at", "title", "publication_year", "is_featured", "id"} else Book.created_at)
     if sort_order.lower() == "asc":
         query = query.order_by(sort_column.asc())
     else:
@@ -152,7 +186,7 @@ def get_books(
     books = query.order_by(Book.id).options(*BOOK_RELATIONS).offset(offset).limit(limit).all()
 
     return {
-        "items": [serialize_book(b) for b in books],
+        "items": [serialize_book(b, include_cost=bool(user and user.role in {"admin", "super-admin"})) for b in books],
         "total": total,
         "page": page,
         "limit": limit,
@@ -168,7 +202,7 @@ def get_book(book_id: int, user: Optional[User] = Depends(get_optional_user), db
     book = query.first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
-    return serialize_book(book)
+    return serialize_book(book, include_cost=bool(user and user.role in {"admin", "super-admin"}))
 
 @router.post("", response_model=BookResponse, status_code=status.HTTP_201_CREATED)
 def create_book(
@@ -177,13 +211,6 @@ def create_book(
     db: Session = Depends(get_db)
 ):
     """Register a new academic title (Content Manager / Super Admin only)."""
-    # Validate pricing
-    if book_in.mrp > 0 and book_in.selling_price > book_in.mrp:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Selling price (₹{book_in.selling_price}) cannot exceed MRP (₹{book_in.mrp})"
-        )
-
     # Validate ISBN uniqueness if provided
     if book_in.isbn and book_in.isbn.strip():
         clean_isbn = book_in.isbn.strip()
@@ -215,6 +242,9 @@ def create_book(
         book.authors = authors
 
     db.add(book)
+    db.flush()
+    if not book.is_draft and publication_blockers(book):
+        book.is_draft = True
     db.commit()
     db.refresh(book)
 
@@ -231,7 +261,7 @@ def create_book(
     db.add(log)
     db.commit()
 
-    return serialize_book(book)
+    return serialize_book(book, include_cost=True)
 
 @router.put("/{book_id}", response_model=BookResponse)
 def update_book(
@@ -246,15 +276,6 @@ def update_book(
         raise HTTPException(status_code=404, detail="Book not found")
 
     update_data = book_in.model_dump(exclude_unset=True)
-
-    # Validate pricing if either price or mrp is updated
-    effective_sp = update_data.get("selling_price", book.selling_price)
-    effective_mrp = update_data.get("mrp", book.mrp)
-    if effective_mrp > 0 and effective_sp > effective_mrp:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Selling price (₹{effective_sp}) cannot exceed MRP (₹{effective_mrp})"
-        )
 
     # Validate ISBN uniqueness if updated
     if "isbn" in update_data and update_data["isbn"]:
@@ -283,6 +304,11 @@ def update_book(
             value = sanitize_html(value)
         setattr(book, field, value)
 
+    db.flush()
+    db.expire(book, ["publisher", "category", "subcategory"])
+    if not book.is_draft and publication_blockers(book):
+        book.is_draft = True
+
     log = ActivityLog(
         user_id=current_admin.id,
         user_name=current_admin.username,
@@ -296,7 +322,7 @@ def update_book(
     db.commit()
     db.refresh(book)
 
-    return serialize_book(book)
+    return serialize_book(book, include_cost=True)
 
 @router.post("/{book_id}/toggle-publish")
 def toggle_publish(
@@ -309,6 +335,10 @@ def toggle_publish(
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
 
+    if book.is_draft:
+        missing = publication_blockers(book)
+        if missing:
+            raise HTTPException(409, {"message": "Book remains a draft. Complete required details before publishing.", "missing": missing})
     book.is_draft = not book.is_draft
     new_status = "draft" if book.is_draft else "published"
 

@@ -57,7 +57,7 @@ const money = (b: Book) =>
     currency: b.currency || 'INR',
     maximumFractionDigits: 2,
     minimumFractionDigits: 0,
-  }).format(b.selling_price);
+  }).format(b.effective_price);
 const authors = (b: Book) => b.authors?.map((a) => a.name).join(', ');
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 function PrintedBook({
@@ -91,6 +91,8 @@ function PrintedBook({
           <span className="tb-entry-price">
             {money(book)} <ArrowRight size={15} />
           </span>
+          {book.stock_quantity !== null && book.stock_quantity !== undefined && book.stock_quantity > 0 && book.stock_quantity <= 3 && <small>Only {book.stock_quantity} left</small>}
+          {book.stock_quantity === 0 && <small>Out of stock</small>}
         </span>
       </button>
       <button

@@ -28,6 +28,7 @@ export const AuthorFormModal: React.FC<AuthorFormModalProps> = ({
   const [bio, setBio] = useState('');
   const [email, setEmail] = useState('');
   const [website, setWebsite] = useState('');
+  const [isDraft, setIsDraft] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
 
@@ -38,12 +39,14 @@ export const AuthorFormModal: React.FC<AuthorFormModalProps> = ({
       setBio(authorToEdit.bio || '');
       setEmail(authorToEdit.email || '');
       setWebsite(authorToEdit.website || '');
+      setIsDraft(authorToEdit.is_draft);
     } else {
       setName('');
       setProfilePicture('');
       setBio('');
       setEmail('');
       setWebsite('');
+      setIsDraft(true);
     }
     setErrors({});
   }, [authorToEdit, isOpen]);
@@ -63,15 +66,12 @@ export const AuthorFormModal: React.FC<AuthorFormModalProps> = ({
         bio: bio.trim() || undefined,
         email: email.trim() || undefined,
         website: website.trim() || undefined,
+        is_draft: isDraft,
       };
 
-      if (authorToEdit) {
-        await api.updateAuthor(authorToEdit.id, payload);
-        toast.success('Author Updated', `Profile for "${name}" updated successfully`);
-      } else {
-        await api.createAuthor(payload);
-        toast.success('Author Created', `"${name}" added to Dotcom Publications authors`);
-      }
+      const saved = authorToEdit ? await api.updateAuthor(authorToEdit.id, payload) : await api.createAuthor(payload);
+      toast.success(saved.is_draft ? 'Author draft saved' : 'Author published',
+        saved.publish_blockers?.length ? `Complete: ${saved.publish_blockers.join(', ')}` : name);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -164,6 +164,7 @@ export const AuthorFormModal: React.FC<AuthorFormModalProps> = ({
           </div>
 
           <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-[#EAE3DE]">
+            <label className="mr-auto text-sm"><input type="checkbox" checked={!isDraft} onChange={(e) => setIsDraft(!e.target.checked)} /> Publish profile</label>
             <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
               Cancel
             </Button>

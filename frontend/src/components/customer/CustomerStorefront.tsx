@@ -17,7 +17,8 @@ const InteractiveBookReader = lazy(() => import('../books/InteractiveBookReader'
 interface CartItem extends OrderItem {
   availability_status?: string;
   cover_image?: string | null;
-  mrp?: number;
+  base_price?: number;
+  stock_quantity?: number | null;
 }
 
 interface CustomerStorefrontProps {
@@ -266,11 +267,12 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
 
   const addToCart = (book: Book, quantity = 1) => {
-    if (book.availability_status === 'out_of_stock' || !Number.isSafeInteger(quantity) || quantity < 1)
+    if (book.availability_status === 'out_of_stock' || (book.stock_quantity ?? 0) < quantity || !Number.isSafeInteger(quantity) || quantity < 1)
       return;
     const existingIndex = cart.findIndex((item) => item.book_id === book.id);
     let updated: CartItem[];
     if (existingIndex > -1) {
+      if (cart[existingIndex].quantity + quantity > (book.stock_quantity ?? 0)) return;
       updated = [...cart];
       updated[existingIndex] = {
         ...updated[existingIndex],
@@ -282,8 +284,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
         {
           book_id: book.id,
           title: book.title,
-          price: book.selling_price,
-          mrp: book.mrp,
+          price: book.effective_price,
+          base_price: book.selling_price,
+          stock_quantity: book.stock_quantity,
           availability_status: book.availability_status,
           quantity,
           cover_image: book.cover_image,
@@ -295,7 +298,9 @@ export const CustomerStorefront: React.FC<CustomerStorefrontProps> = ({
   };
 
   const updateQuantity = (bookId: number, delta: number) => {
-    if (delta > 0 && effectiveBooks.find((b) => b.id === bookId)?.availability_status === 'out_of_stock')
+    const selectedBook = effectiveBooks.find((b) => b.id === bookId);
+    const cartLine = cart.find((item) => item.book_id === bookId);
+    if (delta > 0 && (selectedBook?.availability_status === 'out_of_stock' || (cartLine?.stock_quantity ?? selectedBook?.stock_quantity ?? 0) <= (cartLine?.quantity ?? 0)))
       return;
     const updated = cart
       .map((item) => {

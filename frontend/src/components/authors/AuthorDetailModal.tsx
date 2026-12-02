@@ -135,7 +135,7 @@ export const AuthorDetailModal: React.FC<AuthorDetailModalProps> = ({
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span className="text-xs font-serif font-bold text-[#651C32]">
-                      ₹{b.selling_price.toLocaleString('en-IN')}
+                      ₹{b.effective_price.toLocaleString('en-IN')}
                     </span>
                     <Badge variant={b.is_draft ? 'draft' : 'published'}>
                       {b.is_draft ? 'Draft' : 'Published'}

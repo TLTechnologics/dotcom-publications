@@ -114,6 +114,44 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </div>
 
+      {stats.low_stock_books?.length > 0 && (
+        <section className="rounded-lg border border-amber-300 bg-amber-50 p-4" role="alert">
+          <h3 className="font-semibold text-amber-950">Low stock: {stats.low_stock_books.length} books need attention</h3>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {stats.low_stock_books.map((book) => (
+              <button key={book.id} onClick={() => onViewBook(book)} className="rounded bg-white px-3 py-1 text-sm text-amber-950 border border-amber-200">
+                {book.title}: {book.stock_quantity === 0 ? 'Out of stock' : `Only ${book.stock_quantity} left`}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {analytics && !analyticsError && (
+        <section className="rounded-lg border border-[#EAE3DE] bg-white p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h3 className="font-serif font-bold text-lg text-[#292326]">Sales and gross profit</h3>
+            <p className="text-sm font-semibold text-[#651C32]">Gross profit: {analytics.gross_profit === null ? 'Not available yet' : `₹${analytics.gross_profit.toLocaleString('en-IN')}`}</p>
+          </div>
+          <p className="text-xs text-[#82777A]">Non-cancelled orders. Gross profit = charged price minus cost price at purchase. Sales frequency shows units sold in the last 30 days.</p>
+          {([
+            ['Books', analytics.book_sales],
+            ['Authors', analytics.author_sales],
+            ['Publishers', analytics.publisher_sales],
+          ] as const).map(([label, rows]) => (
+            <div key={label}>
+              <h4 className="mb-2 font-semibold text-[#292326]">{label}</h4>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="text-[#82777A] border-b"><tr><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Sold</th><th className="py-2 pr-3">Orders</th><th className="py-2 pr-3">Last 30 days</th><th className="py-2 pr-3">Revenue</th><th className="py-2">Gross profit</th></tr></thead>
+                  <tbody>{rows.map((row) => <tr key={row.id} className="border-b border-[#EAE3DE]/60"><td className="py-2 pr-3">{row.name}</td><td className="py-2 pr-3">{row.units_sold}</td><td className="py-2 pr-3">{row.order_count}</td><td className="py-2 pr-3">{row.units_last_30_days}</td><td className="py-2 pr-3">₹{row.revenue.toLocaleString('en-IN')}</td><td className="py-2">{row.gross_profit === null ? '—' : `₹${row.gross_profit.toLocaleString('en-IN')}`}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Primary KPI Grid (Revenue, Orders, Books, Authors) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Total Revenue */}
@@ -392,7 +430,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#EAE3DE]/40">
                     <div className="text-left sm:text-right">
                       <span className="text-xs font-serif font-bold text-[#651C32] block">
-                        ₹{book.selling_price.toLocaleString('en-IN')}
+                        ₹{book.effective_price.toLocaleString('en-IN')}
                       </span>
                       <Badge variant={book.is_draft ? 'draft' : 'published'}>
                         {book.is_draft ? 'Draft' : 'Published'}
@@ -450,7 +488,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-[10px] sm:text-[11px] pt-1 border-t border-[#EAE3DE]/50">
                       <span className="font-serif font-bold text-[#651C32]">
-                        ₹{book.selling_price.toLocaleString('en-IN')}
+                        ₹{book.effective_price.toLocaleString('en-IN')}
                       </span>
                       <span className="text-[9px] sm:text-[10px] text-[#477A58] font-semibold">
                         {book.availability_status.replace('_', ' ').toUpperCase()}

@@ -56,6 +56,7 @@ class Author(Base):
     bio = Column(Text, nullable=True)
     email = Column(String(255), nullable=True)
     website = Column(String(255), nullable=True)
+    is_draft = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -73,6 +74,7 @@ class Publisher(Base):
     phone = Column(String(100), nullable=True)
     address = Column(Text, nullable=True)
     website = Column(String(255), nullable=True)
+    is_draft = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime, default=utcnow)
 
     # Relationships
@@ -87,6 +89,7 @@ class Category(Base):
     description = Column(Text, nullable=True)
     image_url = Column(Text, nullable=True)
     parent_id = Column(Integer, ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    is_draft = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime, default=utcnow)
 
     # Relationships
@@ -120,6 +123,9 @@ class Book(Base):
     # Pricing (Numeric 10,2 for accurate currency calculation)
     selling_price = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
     mrp = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
+    cost_price = Column(Numeric(10, 2, asdecimal=True), nullable=True)
+    discount_percent = Column(Numeric(5, 2, asdecimal=True), nullable=False, default=0, server_default="0")
+    stock_quantity = Column(Integer, nullable=True)
     currency = Column(String(10), default="INR")
 
     # Publishing Options
@@ -215,6 +221,9 @@ class OrderItem(Base):
     book_id = Column(Integer, ForeignKey("books.id", ondelete="SET NULL"), nullable=True, index=True)
     title = Column(String(300), nullable=False)
     price = Column(Numeric(10, 2, asdecimal=True), nullable=False, default=0.0)
+    unit_cost = Column(Numeric(10, 2, asdecimal=True), nullable=True)
+    publisher_id_at_sale = Column(Integer, nullable=True)
+    author_ids_at_sale = Column(Text, nullable=True)
     quantity = Column(Integer, nullable=False, default=1)
     cover_image = Column(Text, nullable=True)
 

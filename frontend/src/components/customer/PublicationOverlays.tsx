@@ -198,7 +198,7 @@ export function DetailBook({
   }, [single, last]);
   const step = (dir: number) => travel(at + dir * (single ? 1 : 2));
   useBookInput(area, active, step);
-  const selectable = book.availability_status !== 'out_of_stock';
+  const selectable = book.availability_status !== 'out_of_stock' && (book.stock_quantity ?? 0) > 0;
   const render = (p: number) => {
     const spec = p - parts.length - 1,
       entries = specifications.slice(spec * 4, spec * 4 + 4);
@@ -298,11 +298,12 @@ export function DetailBook({
         </div>
         <div className="tb-buybar">
           <div className="tb-price">
-            <strong>{rupees(book.selling_price)}</strong>
-            {book.mrp > book.selling_price && <del>{rupees(book.mrp)}</del>}
+            <strong>{rupees(book.effective_price)}</strong>
+            {book.discount_percent > 0 && <del>{rupees(book.selling_price)}</del>}
+            {book.stock_quantity !== null && book.stock_quantity !== undefined && book.stock_quantity <= 3 && book.stock_quantity > 0 && <small>Only {book.stock_quantity} left</small>}
             <small>
               {
-                { in_stock: 'In stock', pre_order: 'Pre-order', out_of_stock: 'Out of stock' }[
+                book.stock_quantity === 0 ? 'Out of stock' : { in_stock: 'In stock', pre_order: 'Pre-order', out_of_stock: 'Out of stock' }[
                   book.availability_status
                 ]
               }
@@ -312,17 +313,17 @@ export function DetailBook({
             Qty
             <input
               type="number"
-              max="99" min="1"
+              max={Math.min(99, book.stock_quantity ?? 0)} min="1"
               step="1"
               aria-label="Purchase quantity"
               value={quantity}
-              onChange={(e) => setQuantity(Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
+              onChange={(e) => setQuantity(Math.min(book.stock_quantity ?? 0, 99, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
             />
           </label>
-          <button className="tb-outline" disabled={!selectable} onClick={() => add(quantity)}>
+          <button className="tb-outline" disabled={!selectable || quantity > (book.stock_quantity ?? 0)} onClick={() => add(quantity)}>
             Add to cart
           </button>
-          <button className="tb-button" disabled={!selectable} onClick={() => buy(quantity)}>
+          <button className="tb-button" disabled={!selectable || quantity > (book.stock_quantity ?? 0)} onClick={() => buy(quantity)}>
             Buy now
           </button>
           <button className="tb-mini-cart" aria-label={'Open cart, ' + count + (count === 1 ? ' item' : ' items')} onClick={cart}>
@@ -342,7 +343,7 @@ export function OrderClipboard({
   browse,
   close,
 }: {
-  items: (OrderItem & { mrp?: number })[];
+  items: (OrderItem & { base_price?: number })[];
   change: (id: number, d: number) => void;
   remove: (id: number) => void;
   checkout: () => void;
@@ -351,7 +352,7 @@ export function OrderClipboard({
 }) {
   const copies = items.reduce((sum, item) => sum + item.quantity, 0);
   const total = items.reduce((n, i) => n + i.price * i.quantity, 0);
-  const discount = items.reduce((n, i) => n + Math.max(0, (i.mrp ?? i.price) - i.price) * i.quantity, 0);
+  const discount = items.reduce((n, i) => n + Math.max(0, (i.base_price ?? i.price) - i.price) * i.quantity, 0);
   return (
     <Surface active title="Shopping cart" close={close} kind="tb-cart">
       <section className="tb-clipboard">

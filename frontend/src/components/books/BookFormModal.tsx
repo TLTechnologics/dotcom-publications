@@ -90,9 +90,11 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
     category_id: undefined,
     subcategory_id: undefined,
     selling_price: 0,
-    mrp: 0,
+    cost_price: undefined,
+    discount_percent: 0,
+    stock_quantity: undefined,
     currency: 'INR',
-    is_draft: false,
+    is_draft: true,
     is_featured: false,
     availability_status: 'in_stock',
     seo_title: '',
@@ -163,7 +165,9 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
         category_id: bookToEdit.category_id || undefined,
         subcategory_id: bookToEdit.subcategory_id || undefined,
         selling_price: bookToEdit.selling_price || 0,
-        mrp: bookToEdit.mrp || 0,
+        cost_price: bookToEdit.cost_price ?? undefined,
+        discount_percent: bookToEdit.discount_percent || 0,
+        stock_quantity: bookToEdit.stock_quantity ?? undefined,
         currency: bookToEdit.currency || 'INR',
         is_draft: bookToEdit.is_draft,
         is_featured: bookToEdit.is_featured,
@@ -192,9 +196,11 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
         category_id: categories[0]?.id || undefined,
         subcategory_id: undefined,
         selling_price: 0,
-        mrp: 0,
+        cost_price: undefined,
+        discount_percent: 0,
+        stock_quantity: undefined,
         currency: 'INR',
-        is_draft: false,
+        is_draft: true,
         is_featured: false,
         availability_status: 'in_stock',
         seo_title: '',
@@ -206,23 +212,29 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
     setActiveSection('A');
   }, [bookToEdit, isOpen]);
 
-  // Auto calculate discount percentage
-  const discountPercent =
-    formData.mrp && formData.mrp > formData.selling_price
-      ? Math.round(((formData.mrp - formData.selling_price) / formData.mrp) * 100)
-      : 0;
+  const customerPrice = Math.round(formData.selling_price * (100 - formData.discount_percent)) / 100;
 
   // Selected category subcategories
   const selectedCategoryObj = localCategories.find((c) => c.id === Number(formData.category_id));
   const availableSubcategories = selectedCategoryObj?.subcategories || [];
 
-  const validate = (): boolean => {
+  const validate = (publishing: boolean): boolean => {
     const errors: Record<string, string> = {};
     if (!formData.title.trim()) errors.title = 'Book title is mandatory';
     if (formData.selling_price < 0) errors.selling_price = 'Price must be non-negative';
-    if (formData.mrp < 0) errors.mrp = 'MRP must be non-negative';
-    if (formData.selling_price > formData.mrp && formData.mrp > 0) {
-      errors.selling_price = 'Selling price should not exceed MRP';
+    if (formData.cost_price !== undefined && formData.cost_price < 0) errors.cost_price = 'Cost must be non-negative';
+    if (formData.stock_quantity !== undefined && formData.stock_quantity < 0) errors.stock_quantity = 'Stock must be non-negative';
+    if (formData.discount_percent < 0 || formData.discount_percent >= 100) errors.discount_percent = 'Enter a discount from 0 to 99.99%';
+    if (publishing) {
+      if (!formData.short_description?.trim() && !formData.full_description?.trim()) errors.description = 'Description is required';
+      if (!formData.cover_image?.trim()) errors.cover_image = 'Cover is required';
+      if (!formData.isbn?.trim()) errors.isbn = 'ISBN is required';
+      if (!formData.author_ids.length) errors.author_ids = 'Published author is required';
+      if (!formData.publisher_id) errors.publisher_id = 'Published publisher is required';
+      if (!formData.category_id) errors.category_id = 'Published category is required';
+      if (formData.selling_price <= 0) errors.selling_price = 'Selling price is required';
+      if (!formData.cost_price || formData.cost_price <= 0) errors.cost_price = 'Cost price is required';
+      if (formData.stock_quantity === undefined) errors.stock_quantity = 'Stock quantity is required';
     }
 
     setFormErrors(errors);
@@ -230,7 +242,8 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
   };
 
   const handleSave = async (forceDraft?: boolean) => {
-    if (!validate()) {
+    const desiredDraft = forceDraft !== undefined ? forceDraft : formData.is_draft;
+    if (!validate(!desiredDraft)) {
       toast.error('Validation Error', 'Please check required fields in all sections');
       return;
     }
@@ -239,9 +252,11 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
     try {
       const payload: BookFormData = {
         ...formData,
-        is_draft: forceDraft !== undefined ? forceDraft : formData.is_draft,
+        is_draft: desiredDraft,
         selling_price: Number(formData.selling_price),
-        mrp: Number(formData.mrp),
+        cost_price: formData.cost_price === undefined ? undefined : Number(formData.cost_price),
+        discount_percent: Number(formData.discount_percent),
+        stock_quantity: formData.stock_quantity === undefined ? undefined : Number(formData.stock_quantity),
         pages: formData.pages ? Number(formData.pages) : undefined,
         publication_year: formData.publication_year ? Number(formData.publication_year) : undefined,
         publisher_id: formData.publisher_id ? Number(formData.publisher_id) : undefined,
@@ -249,16 +264,9 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
         subcategory_id: formData.subcategory_id ? Number(formData.subcategory_id) : undefined,
       };
 
-      if (bookToEdit) {
-        await api.updateBook(bookToEdit.id, payload);
-        toast.success('Book Updated', `Successfully updated "${payload.title}"`);
-      } else {
-        await api.createBook(payload);
-        toast.success(
-          payload.is_draft ? 'Draft Saved' : 'Book published',
-          `"${payload.title}" has been saved in the catalogue`
-        );
-      }
+      const saved = bookToEdit ? await api.updateBook(bookToEdit.id, payload) : await api.createBook(payload);
+      toast.success(saved.is_draft ? 'Draft Saved' : 'Book Published',
+        saved.publish_blockers?.length ? `Complete: ${saved.publish_blockers.join(', ')}` : `"${payload.title}" saved`);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -379,6 +387,7 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
   const previewMockBook: Book = {
     id: bookToEdit?.id || 9999,
     ...formData,
+    effective_price: customerPrice,
     publisher_name: localPublishers.find((p) => p.id === Number(formData.publisher_id))?.name,
     category_name: localCategories.find((c) => c.id === Number(formData.category_id))?.name,
     subcategory_name: availableSubcategories.find((s) => s.id === Number(formData.subcategory_id))?.name,
@@ -1031,7 +1040,7 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
                   Section D: Pricing & Commercial Terms
                 </h4>
                 <p className="text-xs text-[#651C32] mt-0.5">
-                  Set institutional selling price, MRP, and review computed academic discount rates.
+                  Set the selling price, your cost, available stock and an optional percentage discount.
                 </p>
               </div>
 
@@ -1049,40 +1058,53 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
                   }
                 />
                 <Input
-                  label="Maximum Retail Price (MRP ₹)"
+                  label="Cost Price (INR ₹)"
                   type="number"
                   step="0.01"
-                  placeholder="1850.00"
-                  value={formData.mrp}
-                  error={formErrors.mrp}
+                  min="0"
+                  placeholder="900.00"
+                  value={formData.cost_price ?? ''}
+                  error={formErrors.cost_price}
                   onChange={(e) =>
-                    setFormData({ ...formData, mrp: parseFloat(e.target.value) || 0 })
+                    setFormData({ ...formData, cost_price: e.target.value === '' ? undefined : Number(e.target.value) })
                   }
                 />
                 <Input
-                  label="Currency code"
-                  value={formData.currency}
-                  disabled
-                  helper="Default publication currency for Dotcom Publications"
+                  label="Stock Quantity"
+                  type="number"
+                  step="1"
+                  min="0"
+                  value={formData.stock_quantity ?? ''}
+                  error={formErrors.stock_quantity}
+                  onChange={(e) => setFormData({ ...formData, stock_quantity: e.target.value === '' ? undefined : Number(e.target.value) })}
                 />
               </div>
 
-              {/* Automatic Discount Calculation Box */}
+              <Input
+                label="Discount (%)"
+                type="number"
+                step="0.01"
+                min="0"
+                max="99.99"
+                value={formData.discount_percent}
+                error={formErrors.discount_percent}
+                onChange={(e) => setFormData({ ...formData, discount_percent: Number(e.target.value) || 0 })}
+              />
               <div className="p-4 rounded-md bg-[#FAF8F3] border border-[#EAE3DE] flex items-center justify-between">
                 <div>
                   <span className="text-xs font-semibold text-[#292326] block">
-                    Calculated Institutional Discount
+                    Customer price
                   </span>
                   <p className="text-xs text-[#82777A] mt-0.5">
-                    Calculated automatically from Selling Price vs MRP.
+                    Selling price after your chosen discount.
                   </p>
                 </div>
                 <div className="text-right">
                   <span className="text-xl font-serif font-bold text-[#477A58]">
-                    {discountPercent}% OFF
+                    ₹{customerPrice.toLocaleString('en-IN')}
                   </span>
                   <span className="text-[10px] text-[#82777A] block">
-                    Savings: ₹{(formData.mrp - formData.selling_price > 0 ? formData.mrp - formData.selling_price : 0).toLocaleString('en-IN')}
+                    {formData.discount_percent}% discount
                   </span>
                 </div>
               </div>

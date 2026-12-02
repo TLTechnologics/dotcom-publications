@@ -133,30 +133,30 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertEqual(del_res.status_code, 200)
         print("  [PASS] test_05_publisher_crud: Publisher press lifecycle verified.")
 
-    # 6. Book Management, Duplicate ISBN & Price Validation
+    # 6. Book Management, publication completeness and discount validation
     def test_06_book_crud_and_business_rules(self):
-        # A. Create author and publisher for testing
-        author = client.post("/api/authors", json={"name": "Dr. QA Specialist"}).json()
+        author = client.post("/api/authors", json={"name": "Dr. QA Specialist", "bio": "Test author",
+            "email": "qa@example.test", "profile_picture": "https://example.test/author.png", "is_draft": False}).json()
         author_id = author["id"]
-        
-        # B. Test Selling Price > MRP validation (must fail with 400)
-        invalid_price_book = {
-            "title": "Invalid Price Test Book",
-            "isbn": "978-0-00-111111-1",
-            "selling_price": 1200.0,
-            "mrp": 1000.0,  # Selling price > MRP is forbidden
-            "author_ids": [author_id]
-        }
-        res_invalid_price = client.post("/api/books", json=invalid_price_book)
-        self.assertEqual(res_invalid_price.status_code, 400, "Selling price exceeding MRP must fail with 400")
+        publisher = client.post("/api/publishers", json={"name": "QA Press", "description": "Test press",
+            "email": "press@example.test", "logo_url": "https://example.test/logo.png", "is_draft": False}).json()
+        category = client.post("/api/categories", json={"name": "QA Category", "slug": "qa-category",
+            "description": "Test discipline", "image_url": "https://example.test/category.png", "is_draft": False}).json()
+        self.assertFalse(author["is_draft"] or publisher["is_draft"] or category["is_draft"])
+        self.assertEqual(client.post("/api/books", json={"title": "Invalid Discount", "discount_percent": 100}).status_code, 422)
 
-        # C. Create valid book
         valid_book = {
             "title": "Principles of Advanced Publishing Systems",
             "isbn": "978-0-12-345678-9",
+            "short_description": "Publishing test book",
+            "cover_image": "https://example.test/cover.png",
             "selling_price": 799.0,
-            "mrp": 999.0,
+            "cost_price": 300.0,
+            "discount_percent": 10.0,
+            "stock_quantity": 4,
             "author_ids": [author_id],
+            "publisher_id": publisher["id"],
+            "category_id": category["id"],
             "is_draft": False
         }
         res_book = client.post("/api/books", json=valid_book)
@@ -165,13 +165,24 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         book_id = book_data["id"]
         self.assertEqual(book_data["title"], "Principles of Advanced Publishing Systems")
         self.assertEqual(len(book_data["authors"]), 1)
+        self.assertFalse(book_data["is_draft"])
+        self.assertEqual(book_data["effective_price"], 719.1)
+        with TestClient(app) as visitor:
+            public_book = visitor.get(f"/api/books/{book_id}").json()
+            self.assertIsNone(public_book["cost_price"])
+            self.assertEqual(public_book["effective_price"], 719.1)
+
+        incomplete = client.post("/api/books", json={"title": "Incomplete QA Title", "is_draft": False}).json()
+        self.assertTrue(incomplete["is_draft"])
+        self.assertIn("cover", incomplete["publish_blockers"])
+        self.assertEqual(client.post(f"/api/books/{incomplete['id']}/toggle-publish").status_code, 409)
+        client.delete(f"/api/books/{incomplete['id']}")
 
         # D. Test Duplicate ISBN check (must fail with 400)
         dup_isbn_book = {
             "title": "Second Book Attempting Duplicate ISBN",
             "isbn": "978-0-12-345678-9",  # Exact same ISBN as above
             "selling_price": 500.0,
-            "mrp": 600.0,
             "author_ids": [author_id]
         }
         res_dup_isbn = client.post("/api/books", json=dup_isbn_book)
@@ -194,7 +205,9 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         # G. Clean up
         client.delete(f"/api/books/{book_id}")
         client.delete(f"/api/authors/{author_id}")
-        print("  [PASS] test_06_book_crud_and_business_rules: Book lifecycle, duplicate ISBN & pricing checks verified.")
+        client.delete(f"/api/publishers/{publisher['id']}")
+        client.delete(f"/api/categories/{category['id']}")
+        print("  [PASS] test_06_book_crud_and_business_rules: Draft, discount and publication checks verified.")
 
     # 7. Media Library & File Upload Security
     def test_07_media_security_and_uploads(self):
@@ -296,7 +309,7 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
             staff.role = "super-admin"
             db.commit()
             staff_id = staff.id
-            db.add_all([Book(title="Fixture 495", selling_price=495), Book(title="Draft Fixture", is_draft=True),
+            db.add_all([Book(title="Fixture 495", selling_price=495, cost_price=200, stock_quantity=100), Book(title="Draft Fixture", is_draft=True),
                         Book(title="Unavailable Fixture", availability_status="out_of_stock")])
             db.commit()
             book, draft, unavailable = [b.id for b in db.query(Book).order_by(Book.id)]
@@ -335,6 +348,8 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertEqual(len({row["id"] for row in results}), 1)
         order = results[0]
         self.assertEqual((order["total_amount"], order["items"][0]["price"], order["items"][0]["title"]), (990, 495, "Fixture 495"))
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Book, book).stock_quantity, 98)
         self.assertEqual(len(first.get("/api/orders/mine").json()), 1)
         self.assertEqual(second.get("/api/orders/mine").json(), [])
         url = f"/api/orders/{order['id']}/status"
@@ -361,6 +376,11 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         self.assertTrue(all(row["Customer Name"] == "'=Group" for row in rows))
         self.assertEqual(float(revenue), sum(float(row["Total Amount (INR)"]) for row in rows))
         self.assertEqual(client.get("/api/dashboard/analytics").json()["top_selling_books"][0]["units_sold"],46)
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Book, book).stock_quantity, 54)
+        analytics = client.get("/api/dashboard/analytics").json()
+        self.assertEqual(analytics["book_sales"][0]["gross_profit"], 46 * (495 - 200))
+        self.assertEqual(analytics["book_sales"][0]["units_last_30_days"], 46)
         self.assertEqual(second.post("/api/auth/change-password", json={"current_password":"local-test-password",
                          "new_password":"local-changed-password"}).status_code, 200)
         self.assertEqual(second.get("/api/auth/me").status_code, 401)
@@ -397,6 +417,43 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         client.delete(f"/api/media/{result.json()['id']}")
         with SessionLocal() as db:
             self.assertEqual(db.query(Media).count(),0)
+
+    def test_12_discount_stock_and_cancellation(self):
+        from uuid import uuid4
+        from backend.app.models.models import Book, OrderItem
+        reader = TestClient(app)
+        registration = reader.post("/api/auth/register", json={"full_name": "Inventory Reader",
+            "email": "inventory@example.test", "password": "local-test-password"})
+        self.assertEqual(registration.status_code, 201)
+        reader.headers["Authorization"] = "Bearer " + registration.json()["access_token"]
+        with SessionLocal() as db:
+            book = Book(title="Inventory QA", selling_price=200, cost_price=100,
+                        discount_percent=10, stock_quantity=3, is_draft=False)
+            db.add(book)
+            db.commit()
+            book_id = book.id
+        payload = dict(checkout_key=str(uuid4()), customer_name="Inventory Reader", customer_phone="9876543210",
+                       shipping_address="Inventory Road", city="Test City", state="Test State", pincode="110001",
+                       items=[dict(book_id=book_id, quantity=2)])
+        placed = reader.post("/api/orders", json=payload)
+        self.assertEqual(placed.status_code, 201, placed.text)
+        self.assertEqual(placed.json()["total_amount"], 360)
+        self.assertEqual(placed.json()["items"][0]["price"], 180)
+        self.assertNotIn("unit_cost", placed.text)
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Book, book_id).stock_quantity, 1)
+            self.assertEqual(db.query(OrderItem).filter_by(order_id=placed.json()["id"]).one().unit_cost, 100)
+        shortage = reader.post("/api/orders", json={**payload, "checkout_key": str(uuid4())})
+        self.assertEqual(shortage.status_code, 409)
+        warning = client.get("/api/dashboard/stats").json()["low_stock_books"]
+        self.assertTrue(any(row["id"] == book_id for row in warning))
+        cancelled = client.patch(f"/api/orders/{placed.json()['id']}/status",
+            json={"expected_status": "Confirmed", "status": "Cancelled"})
+        self.assertEqual(cancelled.status_code, 200, cancelled.text)
+        with SessionLocal() as db:
+            self.assertEqual(db.get(Book, book_id).stock_quantity, 3)
+        client.delete(f"/api/books/{book_id}")
+        reader.close()
 
 if __name__ == "__main__":
     unittest.main()

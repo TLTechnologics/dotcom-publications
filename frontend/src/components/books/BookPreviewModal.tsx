@@ -13,10 +13,7 @@ interface BookPreviewModalProps {
 export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({ book, isOpen, onClose }) => {
   if (!book) return null;
 
-  const discountPercent =
-    book.mrp && book.mrp > book.selling_price
-      ? Math.round(((book.mrp - book.selling_price) / book.mrp) * 100)
-      : 0;
+  const discountPercent = book.discount_percent;
 
   return (
     <Modal
@@ -112,11 +109,11 @@ export const BookPreviewModal: React.FC<BookPreviewModalProps> = ({ book, isOpen
               </span>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-2xl font-serif font-bold text-[#651C32]">
-                  ₹{book.selling_price.toLocaleString('en-IN')}
+                  ₹{book.effective_price.toLocaleString('en-IN')}
                 </span>
-                {book.mrp > book.selling_price && (
+                {discountPercent > 0 && (
                   <span className="text-sm text-[#82777A] line-through">
-                    ₹{book.mrp.toLocaleString('en-IN')}
+                    ₹{book.selling_price.toLocaleString('en-IN')}
                   </span>
                 )}
                 {discountPercent > 0 && (

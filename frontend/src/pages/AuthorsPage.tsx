@@ -148,6 +148,8 @@ export const AuthorsPage: React.FC<AuthorsPageProps> = ({ onRefreshStats, onView
                     >
                       {author.name}
                     </h3>
+                    <span className="text-[10px] font-semibold text-[#651C32]">{author.is_draft ? 'Draft' : 'Published'}</span>
+                    {author.is_draft && !!author.publish_blockers?.length && <p className="text-[10px] text-[#82777A]">Missing: {author.publish_blockers.join(', ')}</p>}
                     <div className="flex items-center gap-1.5 mt-1 text-xs text-[#82777A]">
                       <BookOpen className="w-3.5 h-3.5 text-[#651C32]" />
                       <span className="font-semibold text-[#292326]">

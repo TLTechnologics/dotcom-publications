@@ -39,7 +39,7 @@ export function setAuthToken(token: string | null) {
   }
 }
 
-type CatalogueUpdate = {book_id: number; title: string; cover_image?: string; mrp: number; price: number; availability_status: string};
+type CatalogueUpdate = {book_id: number; title: string; cover_image?: string; stock_quantity: number; price: number; availability_status: string};
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly updates?: CatalogueUpdate[]) { super(message); }
 }
@@ -68,6 +68,9 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
       updates = err.detail?.updates;
       errorDetail = typeof err.detail === 'string' ? err.detail : err.detail?.message ||
         (Array.isArray(err.detail) ? err.detail.map((field: {loc: string[]; msg: string}) => field.loc.slice(1).join(' ') + ' ' + field.msg).join('. ') : errorDetail);
+      if (Array.isArray(err.detail?.missing) && err.detail.missing.length) {
+        errorDetail += ` Missing: ${err.detail.missing.join(', ')}.`;
+      }
     } catch {
       errorDetail = response.statusText;
     }

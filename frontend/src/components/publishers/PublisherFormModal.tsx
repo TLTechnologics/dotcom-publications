@@ -30,6 +30,7 @@ export const PublisherFormModal: React.FC<PublisherFormModalProps> = ({
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [website, setWebsite] = useState('');
+  const [isDraft, setIsDraft] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
 
@@ -42,6 +43,7 @@ export const PublisherFormModal: React.FC<PublisherFormModalProps> = ({
       setPhone(publisherToEdit.phone || '');
       setAddress(publisherToEdit.address || '');
       setWebsite(publisherToEdit.website || '');
+      setIsDraft(publisherToEdit.is_draft);
     } else {
       setName('');
       setLogoUrl('');
@@ -50,6 +52,7 @@ export const PublisherFormModal: React.FC<PublisherFormModalProps> = ({
       setPhone('');
       setAddress('');
       setWebsite('');
+      setIsDraft(true);
     }
     setErrors({});
   }, [publisherToEdit, isOpen]);
@@ -71,15 +74,12 @@ export const PublisherFormModal: React.FC<PublisherFormModalProps> = ({
         phone: phone.trim() || undefined,
         address: address.trim() || undefined,
         website: website.trim() || undefined,
+        is_draft: isDraft,
       };
 
-      if (publisherToEdit) {
-        await api.updatePublisher(publisherToEdit.id, payload);
-        toast.success('Publisher Updated', `Imprint "${name}" updated successfully`);
-      } else {
-        await api.createPublisher(payload);
-        toast.success('Publisher Added', `"${name}" registered in publication presses`);
-      }
+      const saved = publisherToEdit ? await api.updatePublisher(publisherToEdit.id, payload) : await api.createPublisher(payload);
+      toast.success(saved.is_draft ? 'Publisher draft saved' : 'Publisher published',
+        saved.publish_blockers?.length ? `Complete: ${saved.publish_blockers.join(', ')}` : name);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -173,6 +173,7 @@ export const PublisherFormModal: React.FC<PublisherFormModalProps> = ({
           />
 
           <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-[#EAE3DE]">
+            <label className="mr-auto text-sm"><input type="checkbox" checked={!isDraft} onChange={(e) => setIsDraft(!e.target.checked)} /> Publish profile</label>
             <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
               Cancel
             </Button>

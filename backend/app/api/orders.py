@@ -10,7 +10,7 @@ from typing import List, Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Response
 from sqlalchemy.orm import Session, selectinload
-from sqlalchemy import or_, func, case
+from sqlalchemy import or_, func, case, update
 from pydantic import BaseModel
 
 try:
@@ -18,11 +18,13 @@ try:
     from backend.app.core.deps import require_order_manager, get_current_user
     from backend.app.models.models import Order, OrderItem, ActivityLog, Book, Notification, User
     from backend.app.schemas.schemas import OrderCreate, OrderResponse, PaginatedOrdersResponse, OrderItemBrief
+    from backend.app.core.pricing import customer_price
 except ImportError:
     from app.core.database import get_db
     from app.core.deps import require_order_manager, get_current_user
     from app.models.models import Order, OrderItem, ActivityLog, Book, Notification, User
     from app.schemas.schemas import OrderCreate, OrderResponse, PaginatedOrdersResponse, OrderItemBrief
+    from app.core.pricing import customer_price
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -122,23 +124,38 @@ def create_order(
         book = books.get(item.book_id)
         if not book or book.availability_status not in {"in_stock", "pre_order"}:
             raise HTTPException(409, f"Cart title #{item.book_id} is unavailable. Remove it before confirming.")
+        if book.stock_quantity is None or book.stock_quantity < item.quantity:
+            raise HTTPException(409, {"message": f"Only {book.stock_quantity or 0} copies of {book.title} remain. Reduce the quantity and try again.",
+                "updates": [{"book_id": book.id, "title": book.title, "cover_image": book.cover_image,
+                    "price": float(customer_price(book.selling_price, book.discount_percent)),
+                    "stock_quantity": book.stock_quantity or 0, "availability_status": book.availability_status}]})
         if book.currency != "INR" or book.selling_price < 0:
             raise HTTPException(409, "Pricing unavailable. Please contact the publisher.")
-        price = book.selling_price
+        price = customer_price(book.selling_price, book.discount_percent)
         changed |= item.title is not None and item.title != book.title
         changed |= item.price is not None and item.price != price
         changed |= (item.availability_status or "in_stock") != book.availability_status
         lines.append(dict(book_id=book.id, title=book.title, price=price, quantity=item.quantity,
-                          cover_image=book.cover_image))
+                          unit_cost=book.cost_price, publisher_id_at_sale=book.publisher_id,
+                          author_ids_at_sale=json.dumps([author.id for author in book.authors]), cover_image=book.cover_image))
         calculated_total += price * item.quantity
     if changed or (payload.total_amount is not None and payload.total_amount != calculated_total):
         raise HTTPException(409, {"message": "Catalogue details changed. Review your updated cart and confirm again.",
-                                  "updates": [{"book_id": i, "title": b.title, "cover_image": b.cover_image, "mrp": float(b.mrp), "price": float(b.selling_price),
+                                  "updates": [{"book_id": i, "title": b.title, "cover_image": b.cover_image,
+                                               "price": float(customer_price(b.selling_price, b.discount_percent)),
+                                               "stock_quantity": b.stock_quantity,
                                                "availability_status": b.availability_status} for i, b in books.items()]})
     if calculated_total > Decimal("99999999.99"):
         raise HTTPException(422, "Order exceeds the supported total.")
+    for item in sorted(payload.items, key=lambda line: line.book_id):
+        changed_stock = db.execute(update(Book).where(Book.id == item.book_id,
+            Book.stock_quantity >= item.quantity).values(stock_quantity=Book.stock_quantity - item.quantity))
+        if changed_stock.rowcount != 1:
+            db.rollback()
+            raise HTTPException(409, f"Only limited stock remains for title #{item.book_id}. Refresh your cart.")
     order_num = f"DCP-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex.upper()}"
-    items_serialized = json.dumps([{**line, "price": float(line["price"])} for line in lines])
+    items_serialized = json.dumps([{key: float(value) if key == "price" else value
+        for key, value in line.items() if key not in {"unit_cost", "publisher_id_at_sale", "author_ids_at_sale"}} for line in lines])
     order = Order(
         order_number=order_num,
         checkout_key=key,
@@ -323,6 +340,11 @@ def update_order_status(
     if db.query(Order).filter_by(id=order.id, status=prev_status).update({"status": new_status}) != 1:
         db.rollback()
         raise HTTPException(409, "Order status changed. Refresh orders before updating.")
+    if new_status == "Cancelled":
+        for item in order.items:
+            if item.book_id is not None:
+                db.execute(update(Book).where(Book.id == item.book_id).values(
+                    stock_quantity=Book.stock_quantity + item.quantity))
     
     log = ActivityLog(
         user_id=current_admin.id,

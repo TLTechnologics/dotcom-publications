@@ -305,10 +305,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
             {/* Mobile Card-Based View (<md) */}
             <div className="block md:hidden divide-y divide-[#EAE3DE]/60">
               {books.map((book) => {
-                const discountPercent =
-                  book.mrp && book.mrp > book.selling_price
-                    ? Math.round(((book.mrp - book.selling_price) / book.mrp) * 100)
-                    : 0;
+                const discountPercent = book.discount_percent;
 
                 return (
                   <div key={book.id} className="p-4 space-y-3 hover:bg-[#FAF8F3] transition-colors">
@@ -344,11 +341,11 @@ export const BooksPage: React.FC<BooksPageProps> = ({
                       <div>
                         <div className="flex items-baseline gap-1.5">
                           <span className="font-serif font-bold text-base text-[#651C32]">
-                            ₹{book.selling_price.toLocaleString('en-IN')}
+                            ₹{book.effective_price.toLocaleString('en-IN')}
                           </span>
-                          {book.mrp > book.selling_price && (
+                          {discountPercent > 0 && (
                             <span className="text-xs text-[#82777A] line-through">
-                              ₹{book.mrp.toLocaleString('en-IN')}
+                              ₹{book.selling_price.toLocaleString('en-IN')}
                             </span>
                           )}
                           {discountPercent > 0 && (
@@ -364,6 +361,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
                           <Badge variant={book.is_draft ? 'draft' : 'published'}>
                             {book.is_draft ? 'Draft' : 'Published'}
                           </Badge>
+                          {book.is_draft && !!book.publish_blockers?.length && <span className="block text-[10px] text-[#82777A]">Missing: {book.publish_blockers.join(', ')}</span>}
                         </button>
                       </div>
 
@@ -418,10 +416,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
                 </thead>
                 <tbody className="divide-y divide-[#EAE3DE]/60">
                   {books.map((book) => {
-                    const discountPercent =
-                      book.mrp && book.mrp > book.selling_price
-                        ? Math.round(((book.mrp - book.selling_price) / book.mrp) * 100)
-                        : 0;
+                    const discountPercent = book.discount_percent;
 
                     return (
                       <tr
@@ -490,18 +485,19 @@ export const BooksPage: React.FC<BooksPageProps> = ({
                         {/* Price */}
                         <td className="py-3 px-4">
                           <div className="font-serif font-bold text-[#651C32] text-xs">
-                            ₹{book.selling_price.toLocaleString('en-IN')}
+                            ₹{book.effective_price.toLocaleString('en-IN')}
                           </div>
-                          {book.mrp > book.selling_price && (
+                          {discountPercent > 0 && (
                             <div className="flex items-center gap-1 mt-0.5 text-[10px]">
                               <span className="text-[#82777A] line-through">
-                                ₹{book.mrp.toLocaleString('en-IN')}
+                                ₹{book.selling_price.toLocaleString('en-IN')}
                               </span>
                               <span className="text-[#477A58] font-semibold">
                                 {discountPercent}%
                               </span>
                             </div>
                           )}
+                          <div className="text-[10px] text-[#82777A]">Cost ₹{book.cost_price ?? '—'} · Stock {book.stock_quantity ?? '—'}</div>
                         </td>
 
                         {/* Publication Status */}
@@ -515,6 +511,7 @@ export const BooksPage: React.FC<BooksPageProps> = ({
                               {book.is_draft ? 'Draft' : 'Published'}
                             </Badge>
                           </button>
+                          {book.is_draft && !!book.publish_blockers?.length && <span className="block max-w-40 text-[10px] text-[#82777A]">Missing: {book.publish_blockers.join(', ')}</span>}
                         </td>
 
                         {/* Last updated */}

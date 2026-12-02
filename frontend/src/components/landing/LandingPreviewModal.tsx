@@ -130,7 +130,7 @@ export const LandingPreviewModal: React.FC<LandingPreviewModalProps> = ({
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
                   <div className="absolute top-2 right-2 bg-[#651C32] text-white text-[10px] font-bold px-2 py-0.5 rounded shadow">
-                    ₹{b.selling_price}
+                    ₹{b.effective_price}
                   </div>
                 </div>
                 <div className="p-3 flex-1 flex flex-col justify-between">

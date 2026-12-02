@@ -1,5 +1,7 @@
 export interface Author {
   id: number;
+  is_draft: boolean;
+  publish_blockers?: string[];
   name: string;
   profile_picture?: string | null;
   bio?: string | null;
@@ -12,6 +14,8 @@ export interface Author {
 
 export interface Publisher {
   id: number;
+  is_draft: boolean;
+  publish_blockers?: string[];
   name: string;
   logo_url?: string | null;
   description?: string | null;
@@ -25,6 +29,8 @@ export interface Publisher {
 
 export interface Category {
   id: number;
+  is_draft: boolean;
+  publish_blockers?: string[];
   name: string;
   slug: string;
   description?: string | null;
@@ -66,7 +72,11 @@ export interface Book {
   subcategory_name?: string | null;
 
   selling_price: number;
-  mrp: number;
+  cost_price?: number | null;
+  discount_percent: number;
+  effective_price: number;
+  stock_quantity?: number | null;
+  publish_blockers?: string[];
   currency: string;
 
   is_draft: boolean;
@@ -100,7 +110,9 @@ export interface BookFormData {
   subcategory_id?: number;
 
   selling_price: number;
-  mrp: number;
+  cost_price?: number;
+  discount_percent: number;
+  stock_quantity?: number;
   currency: string;
 
   is_draft: boolean;
@@ -177,6 +189,7 @@ export interface DashboardStats {
   cancelled_orders: number;
   recently_added_books: Book[];
   featured_books: Book[];
+  low_stock_books: Book[];
   recent_activity: ActivityLog[];
 }
 
@@ -199,10 +212,24 @@ export interface TopSellingBook {
   total_revenue: number;
 }
 
+export interface SalesMetric {
+  id: number;
+  name: string;
+  units_sold: number;
+  order_count: number;
+  units_last_30_days: number;
+  revenue: number;
+  gross_profit: number | null;
+}
+
 export interface DashboardAnalytics {
   monthly_revenue: MonthlyRevenueItem[];
   order_status_distribution: OrderStatusCount[];
   top_selling_books: TopSellingBook[];
+  book_sales: SalesMetric[];
+  author_sales: SalesMetric[];
+  publisher_sales: SalesMetric[];
+  gross_profit: number | null;
   recent_orders: Pick<Order, "id" | "order_number" | "status" | "total_amount" | "created_at">[];
 }
 

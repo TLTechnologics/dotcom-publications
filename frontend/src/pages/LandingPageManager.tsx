@@ -264,7 +264,7 @@ export const LandingPageManager: React.FC<LandingPageManagerProps> = ({ books, c
                       {book.title}
                     </p>
                     <p className="text-[10px] text-[#82777A] mt-0.5 truncate">
-                      ₹{book.selling_price} • {book.category_name}
+                      ₹{book.effective_price} • {book.category_name}
                     </p>
                   </div>
                   <input

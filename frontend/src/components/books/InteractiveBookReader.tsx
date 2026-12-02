@@ -141,9 +141,7 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
   if (!isOpen || !book) return null;
 
   const authors = book.authors?.map((author) => author.name).join(', ') || '';
-  const discountPercent = book.mrp > book.selling_price
-    ? Math.round(((book.mrp - book.selling_price) / book.mrp) * 100)
-    : 0;
+  const discountPercent = book.discount_percent;
 
   return (
     <dialog ref={dialog} aria-label="Book description" onCancel={event => { event.preventDefault(); onClose(); }} className="m-0 max-w-none max-h-none w-screen h-screen fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-[#292326] select-none animate-in fade-in duration-200">
@@ -245,11 +243,11 @@ export const InteractiveBookReader: React.FC<InteractiveBookReaderProps> = ({
               <div className="w-12 h-12 rounded-full bg-[#FAF2BA] text-[#181716] border border-[#EED97A] flex items-center justify-center mx-auto shadow-sm"><Bookmark className="w-6 h-6 text-[#181716]" /></div>
               <div><span className="text-[10px] uppercase font-bold tracking-widest text-[#736B5E] block">End of description</span><h3 className="font-serif font-bold text-lg sm:text-xl text-[#181716] mt-1">Continue with the complete book</h3><p className="text-xs text-[#736B5E] mt-1 max-w-xs mx-auto">Add it to your cart to purchase the full printed edition.</p></div>
               <div className="p-3 bg-white rounded-xl border border-stone-200 max-w-xs mx-auto shadow-xs">
-                <div className="flex items-center justify-center gap-2"><span className="font-serif font-bold text-xl text-[#181716]">₹{book.selling_price.toLocaleString('en-IN')}</span>{book.mrp > book.selling_price && <span className="text-xs text-[#736B5E] line-through">₹{book.mrp.toLocaleString('en-IN')}</span>}{discountPercent > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FAF2BA] text-[#181716] border border-[#EED97A]">{discountPercent}% OFF</span>}</div>
-                <span className="text-[10px] text-[#3A754E] font-semibold block mt-0.5">{book.availability_status === 'out_of_stock' ? 'Currently out of stock' : book.availability_status === 'pre_order' ? 'Available for pre-order' : 'Available to order'}</span>
+                <div className="flex items-center justify-center gap-2"><span className="font-serif font-bold text-xl text-[#181716]">₹{book.effective_price.toLocaleString('en-IN')}</span>{discountPercent > 0 && <span className="text-xs text-[#736B5E] line-through">₹{book.selling_price.toLocaleString('en-IN')}</span>}{discountPercent > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FAF2BA] text-[#181716] border border-[#EED97A]">{discountPercent}% OFF</span>}</div>
+                <span className="text-[10px] text-[#3A754E] font-semibold block mt-0.5">{!book.stock_quantity || book.availability_status === 'out_of_stock' ? 'Currently out of stock' : book.stock_quantity <= 3 ? `Only ${book.stock_quantity} left` : book.availability_status === 'pre_order' ? 'Available for pre-order' : 'Available to order'}</span>
               </div>
               <div className="space-y-2 max-w-xs mx-auto pt-1">
-                <Button variant="primary" size="md" className="w-full flex items-center justify-center gap-2 text-xs font-bold" disabled={book.availability_status === 'out_of_stock'} onClick={() => { onAddToCart(book); onClose(); }}>
+                <Button variant="primary" size="md" className="w-full flex items-center justify-center gap-2 text-xs font-bold" disabled={book.availability_status === 'out_of_stock' || !book.stock_quantity} onClick={() => { onAddToCart(book); onClose(); }}>
                   <ShoppingBag className="w-4 h-4 text-[#181716]" /><span>{book.availability_status === 'out_of_stock' ? 'Currently unavailable' : 'Add to cart'}</span>
                 </Button>
                 {onViewDetails && <button type="button" onClick={() => { onClose(); onViewDetails(book); }} className="w-full text-center text-xs text-[#181716] hover:text-[#736B5E] hover:underline font-semibold">View full book details</button>}

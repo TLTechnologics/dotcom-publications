@@ -2,7 +2,7 @@ import json
 from collections import defaultdict
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, case, extract
 
 try:
@@ -11,7 +11,7 @@ try:
     from backend.app.models.models import Book, Author, Category, Publisher, ActivityLog, Order, OrderItem, User
     from backend.app.schemas.schemas import (
         DashboardStats, ActivityLogResponse, DashboardAnalytics,
-        MonthlyRevenueItem, OrderStatusCount, TopSellingBook, OrderResponse, OrderItemBrief
+        MonthlyRevenueItem, OrderStatusCount, TopSellingBook, SalesMetric, OrderResponse, OrderItemBrief
     )
     from backend.app.api.books import BOOK_RELATIONS, serialize_book
 except ImportError:
@@ -20,7 +20,7 @@ except ImportError:
     from app.models.models import Book, Author, Category, Publisher, ActivityLog, Order, OrderItem, User
     from app.schemas.schemas import (
         DashboardStats, ActivityLogResponse, DashboardAnalytics,
-        MonthlyRevenueItem, OrderStatusCount, TopSellingBook, OrderResponse, OrderItemBrief
+        MonthlyRevenueItem, OrderStatusCount, TopSellingBook, SalesMetric, OrderResponse, OrderItemBrief
     )
     from app.api.books import BOOK_RELATIONS, serialize_book
 
@@ -51,6 +51,8 @@ def get_dashboard_stats(
 
     recent_books = db.query(Book).options(*BOOK_RELATIONS).order_by(Book.created_at.desc()).limit(6).all()
     featured_books = db.query(Book).options(*BOOK_RELATIONS).filter(Book.is_featured == True).order_by(Book.updated_at.desc()).limit(6).all()
+    low_stock_books = db.query(Book).options(*BOOK_RELATIONS).filter(Book.is_draft.is_(False),
+        Book.stock_quantity.isnot(None), Book.stock_quantity <= 3).order_by(Book.stock_quantity, Book.title).all()
     activities = db.query(ActivityLog).order_by(ActivityLog.timestamp.desc()).limit(10).all()
 
     return DashboardStats(
@@ -66,8 +68,9 @@ def get_dashboard_stats(
         processing_orders=processing_orders,
         completed_orders=completed_orders,
         cancelled_orders=cancelled_orders,
-        recently_added_books=[serialize_book(b) for b in recent_books],
-        featured_books=[serialize_book(b) for b in featured_books],
+        recently_added_books=[serialize_book(b, include_cost=True) for b in recent_books],
+        featured_books=[serialize_book(b, include_cost=True) for b in featured_books],
+        low_stock_books=[serialize_book(b, include_cost=True) for b in low_stock_books],
         recent_activity=[
             ActivityLogResponse(
                 id=a.id,
@@ -124,10 +127,64 @@ def get_dashboard_analytics(
     recent_orders = db.query(Order.id, Order.order_number, Order.status, Order.total_amount, Order.created_at).order_by(
         Order.created_at.desc(), Order.id.desc()).limit(5).all()
 
+    books = db.query(Book).options(*BOOK_RELATIONS).all()
+    authors = db.query(Author).all()
+    publishers = db.query(Publisher).all()
+    book_sales = {b.id: SalesMetric(id=b.id, name=b.title) for b in books}
+    author_sales = {a.id: SalesMetric(id=a.id, name=a.name) for a in authors}
+    publisher_sales = {p.id: SalesMetric(id=p.id, name=p.name) for p in publishers}
+    book_lookup = {b.id: b for b in books}
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
+    orders_seen = defaultdict(set)
+    total_profit = 0.0
+    profit_known = False
+    unknown_profit = False
+    unknown_metrics = set()
+    for item, order_date in db.query(OrderItem, Order.created_at).join(Order).filter(Order.status != "Cancelled").all():
+        line_revenue = float(item.price * item.quantity)
+        line_profit = float((item.price - item.unit_cost) * item.quantity) if item.unit_cost is not None else None
+        if line_profit is not None:
+            total_profit += line_profit
+            profit_known = True
+        else:
+            unknown_profit = True
+        book = book_lookup.get(item.book_id)
+        if not book:
+            continue
+        targets = [("book", book_sales[book.id])]
+        try:
+            author_ids = json.loads(item.author_ids_at_sale) if item.author_ids_at_sale else [a.id for a in book.authors]
+        except (ValueError, TypeError):
+            author_ids = []
+        targets += [("author", author_sales[author_id]) for author_id in author_ids if author_id in author_sales]
+        publisher_id = item.publisher_id_at_sale or book.publisher_id
+        if publisher_id in publisher_sales:
+            targets.append(("publisher", publisher_sales[publisher_id]))
+        for kind, metric in targets:
+            metric.units_sold += item.quantity
+            metric.revenue += line_revenue
+            orders_seen[(kind, metric.id)].add(item.order_id)
+            if order_date and order_date >= cutoff:
+                metric.units_last_30_days += item.quantity
+            if line_profit is None:
+                unknown_metrics.add((kind, metric.id))
+                metric.gross_profit = None
+            elif (kind, metric.id) not in unknown_metrics:
+                metric.gross_profit = (metric.gross_profit or 0) + line_profit
+    for kind, metrics in (("book", book_sales), ("author", author_sales), ("publisher", publisher_sales)):
+        for metric in metrics.values():
+            metric.order_count = len(orders_seen[(kind, metric.id)])
+    if db.query(Order.id).filter(Order.status != "Cancelled", ~Order.items.any()).first():
+        unknown_profit = True
+
     return DashboardAnalytics(
         monthly_revenue=monthly_revenue,
         order_status_distribution=status_distribution,
         top_selling_books=top_books,
+        book_sales=sorted(book_sales.values(), key=lambda metric: metric.units_sold, reverse=True),
+        author_sales=sorted(author_sales.values(), key=lambda metric: metric.units_sold, reverse=True),
+        publisher_sales=sorted(publisher_sales.values(), key=lambda metric: metric.units_sold, reverse=True),
+        gross_profit=total_profit if profit_known and not unknown_profit else None,
         recent_orders=recent_orders
     )
 
