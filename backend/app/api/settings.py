@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, field_validator
 try:
     from backend.app.core.database import get_db
     from backend.app.core.deps import require_super_admin, get_current_user
@@ -15,6 +16,18 @@ except ImportError:
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
+THEMES = {"heritage", "ocean", "emerald", "indigo", "rose", "slate", "teal", "plum", "copper", "olive", "cobalt", "espresso"}
+
+class ThemeSelection(BaseModel):
+    customer_theme: str
+
+    @field_validator("customer_theme")
+    @classmethod
+    def valid_theme(cls, value):
+        if value not in THEMES:
+            raise ValueError("Choose a theme from the design library.")
+        return value
+
 def serialize_settings(s: SiteSettings) -> SiteSettingsResponse:
     socials = {}
     if s.social_links:
@@ -25,6 +38,7 @@ def serialize_settings(s: SiteSettings) -> SiteSettingsResponse:
 
     return SiteSettingsResponse(
         id=s.id,
+        customer_theme=s.customer_theme,
         company_name=s.company_name,
         logo_url=s.logo_url,
         description=s.description,
@@ -86,4 +100,19 @@ def update_site_settings(
     db.commit()
     db.refresh(settings_obj)
 
+    return serialize_settings(settings_obj)
+
+@router.patch("/theme", response_model=SiteSettingsResponse)
+def update_customer_theme(selection: ThemeSelection, current_admin: User = Depends(require_super_admin), db: Session = Depends(get_db)):
+    settings_obj = db.get(SiteSettings, 1)
+    if not settings_obj:
+        settings_obj = SiteSettings(id=1)
+        db.add(settings_obj)
+    settings_obj.customer_theme = selection.customer_theme
+    settings_obj.updated_at = datetime.now(timezone.utc)
+    db.add(ActivityLog(user_id=current_admin.id, user_name=current_admin.username, action_type="update",
+        entity_type="settings", entity_id=1, entity_name="Website theme",
+        description=f"Customer website theme changed to {selection.customer_theme}"))
+    db.commit()
+    db.refresh(settings_obj)
     return serialize_settings(settings_obj)

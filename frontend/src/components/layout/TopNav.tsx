@@ -30,6 +30,7 @@ interface TopNavProps {
 }
 
 const TAB_TITLES: Record<NavigationTab, { title: string; subtitle: string }> = {
+  design: { title: 'Website design', subtitle: 'Color themes for your customer website' },
   dashboard: {
     title: 'Publishing dashboard',
     subtitle: 'Real-time catalogue statistics, active titles, and recent editorial actions',

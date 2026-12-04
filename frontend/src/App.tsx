@@ -8,6 +8,9 @@ import { PublishersPage } from './pages/PublishersPage';
 import { MediaLibraryPage } from './pages/MediaLibraryPage';
 import { LandingPageManager } from './pages/LandingPageManager';
 import { SettingsPage } from './pages/SettingsPage';
+import { DesignPage } from './pages/DesignPage';
+import { themeVariables } from './themes';
+import './customer-theme.css';
 import { OrdersPage } from './pages/OrdersPage';
 import { UsersPage } from './pages/UsersPage';
 
@@ -36,6 +39,7 @@ const VALID_ADMIN_TABS: NavigationTab[] = [
   'landing',
   'users',
   'settings',
+  'design',
 ];
 
 // Helper to normalize current browser URL path
@@ -141,6 +145,21 @@ export function DotcomPlatform() {
     currentPath.startsWith('/super-admin/');
   const isAdminUser = currentUser?.role === 'admin' || currentUser?.role === 'super-admin';
   const customerUser = currentUser?.role === 'customer' ? currentUser : null;
+
+  useEffect(() => {
+    document.documentElement.dataset.customerTheme = isAdminPath ? 'off' : 'on';
+    for (const [key, value] of Object.entries(themeVariables(siteSettings?.customer_theme))) {
+      document.documentElement.style.setProperty(key, value);
+    }
+  }, [isAdminPath, siteSettings?.customer_theme]);
+
+  useEffect(() => {
+    if (isAdminPath) return;
+    const refreshTheme = () => { if (!document.hidden) api.getSettings().then(setSiteSettings).catch(() => {}); };
+    window.addEventListener('focus', refreshTheme);
+    const timer = window.setInterval(refreshTheme, 60000);
+    return () => { window.removeEventListener('focus', refreshTheme); window.clearInterval(timer); };
+  }, [isAdminPath]);
 
   const [catalogueError, setCatalogueError] = useState(false);
   const generation = React.useRef(0);
@@ -379,6 +398,7 @@ export function DotcomPlatform() {
         )}
 
         {activeTab === 'settings' && <SettingsPage />}
+        {activeTab === 'design' && <DesignPage settings={siteSettings} onSaved={setSiteSettings} />}
 
         {/* Global Quick Modals */}
         <BookFormModal

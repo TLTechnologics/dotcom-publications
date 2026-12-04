@@ -252,6 +252,7 @@ export interface LandingPageContent {
 }
 
 export interface SiteSettings {
+  customer_theme?: string;
   id?: number;
   company_name: string;
   logo_url?: string | null;
@@ -318,6 +319,7 @@ export interface GlobalSearchResults {
 }
 
 export type NavigationTab = 
+  | 'design'
   | 'dashboard'
   | 'books'
   | 'authors'

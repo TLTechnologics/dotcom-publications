@@ -289,6 +289,7 @@ class LandingPageResponse(LandingPageContent):
 
 # ----------------- Site Settings Schemas -----------------
 class SiteSettingsContent(BaseModel):
+    customer_theme: str = "heritage"
     company_name: str
     logo_url: Optional[str] = None
     description: str

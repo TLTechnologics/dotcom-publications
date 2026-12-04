@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Globe,
   Settings,
+  Palette,
   LogOut,
   Sparkles,
   ShieldCheck,
@@ -108,6 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'System settings',
       icon: <Settings className="w-4 h-4" />,
     },
+    { id: 'design', label: 'Website design', icon: <Palette className="w-4 h-4" /> },
   ];
 
   const userInitials = currentUser?.full_name
@@ -121,7 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`${
+      className={`admin-navigation ${
         isMobile ? 'w-full h-full' : 'w-64 h-screen sticky top-0 shrink-0'
       } bg-white text-[#172033] flex flex-col select-none border-r border-[#DCE4EF] shadow-none`}
     >
@@ -167,6 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <button
               key={item.id}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => {
                 onTabChange(item.id);
                 onClose?.();

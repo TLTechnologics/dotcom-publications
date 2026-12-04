@@ -418,7 +418,21 @@ class TestDotcomPublicationsSystemAudit(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(db.query(Media).count(),0)
 
-    def test_12_discount_stock_and_cancellation(self):
+    def test_12_website_theme(self):
+        visitor = TestClient(app)
+        original = client.get("/api/settings").json()
+        self.assertEqual(visitor.patch("/api/settings/theme", json={"customer_theme": "ocean"}).status_code, 401)
+        self.assertEqual(client.patch("/api/settings/theme", json={"customer_theme": "invalid"}).status_code, 422)
+        saved = client.patch("/api/settings/theme", json={"customer_theme": "ocean"})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(visitor.get("/api/settings").json()["customer_theme"], "ocean")
+        self.assertEqual(saved.json()["company_name"], original["company_name"])
+        client.put("/api/settings", json=original)
+        self.assertEqual(visitor.get("/api/settings").json()["customer_theme"], "ocean")
+        client.patch("/api/settings/theme", json={"customer_theme": original["customer_theme"]})
+        visitor.close()
+
+    def test_13_discount_stock_and_cancellation(self):
         from uuid import uuid4
         from backend.app.models.models import Book, OrderItem
         reader = TestClient(app)

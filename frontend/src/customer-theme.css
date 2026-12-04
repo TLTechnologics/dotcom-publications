@@ -1,0 +1,23 @@
+/* These tokens also reach native dialogs rendered outside the page container. */
+:root { --site-accent:#702233; --site-paper:#f8f5ed; --site-background:#eeece6; --site-ink:#292622; --site-muted:#514b42; --site-edge:#e9e2d3; --site-rule:#d5cbb9; }
+html[data-customer-theme="on"] { background:var(--site-background); }
+html[data-customer-theme="on"] body { background:var(--site-background); color:var(--site-ink); }
+.tb-world,.tb-overlay {
+  --paper:var(--site-paper) !important; --edges:var(--site-edge) !important;
+  --binding:var(--site-rule) !important; --ink:var(--site-ink) !important;
+  --accent:var(--site-accent) !important; --secondary:var(--site-muted) !important; --rule:var(--site-rule) !important;
+}
+.tb-world,.account-book-world { background:radial-gradient(ellipse at 50% 40%,var(--site-paper),var(--site-background)) !important; }
+html[data-customer-theme="on"] .admin-entry-shell {
+  --entry-paper:var(--site-background); --entry-page:var(--site-paper); --entry-ink:var(--site-ink);
+  --entry-muted:var(--site-muted); --entry-wine:var(--site-accent); --entry-gold:var(--site-muted);
+  background:radial-gradient(ellipse at 50% 42%,var(--site-paper),var(--site-background));
+}
+html[data-customer-theme="on"] [class~="bg-[#651C32]"] { background-color:var(--site-accent) !important; }
+html[data-customer-theme="on"] [class~="text-[#651C32]"] { color:var(--site-accent) !important; }
+html[data-customer-theme="on"] :is([class~="bg-[#FAF8F3]"],[class~="bg-[#FAF9F5]"],.tb-service) { background-color:var(--site-paper) !important; color:var(--site-ink); }
+html[data-customer-theme="on"] :is([class~="bg-[#FAF2BA]"],[class~="bg-[#FFF6D9]"],[class~="bg-[#F6E7A8]"],[class~="bg-[#EED97A]"]) { background-color:var(--site-edge) !important; }
+html[data-customer-theme="on"] :is([class~="text-[#181716]"],[class~="text-[#292326]"]) { color:var(--site-ink) !important; }
+html[data-customer-theme="on"] :is([class~="text-[#524B42]"],[class~="text-[#736B5E]"],[class~="text-[#82777A]"]) { color:var(--site-muted) !important; }
+html[data-customer-theme="on"] :is([class~="border-[#EAE3DE]"],[class~="border-[#EED97A]"],[class~="border-[#F6E7A8]"]) { border-color:var(--site-rule) !important; }
+html[data-customer-theme="on"] [class~="hover:bg-[#431322]"]:hover { background-color:var(--site-accent) !important; }

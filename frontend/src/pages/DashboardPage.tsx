@@ -127,31 +127,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </section>
       )}
 
-      {analytics && !analyticsError && (
-        <section className="rounded-lg border border-[#EAE3DE] bg-white p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h3 className="font-serif font-bold text-lg text-[#292326]">Sales and gross profit</h3>
-            <p className="text-sm font-semibold text-[#651C32]">Gross profit: {analytics.gross_profit === null ? 'Not available yet' : `₹${analytics.gross_profit.toLocaleString('en-IN')}`}</p>
-          </div>
-          <p className="text-xs text-[#82777A]">Non-cancelled orders. Gross profit = charged price minus cost price at purchase. Sales frequency shows units sold in the last 30 days.</p>
-          {([
-            ['Books', analytics.book_sales],
-            ['Authors', analytics.author_sales],
-            ['Publishers', analytics.publisher_sales],
-          ] as const).map(([label, rows]) => (
-            <div key={label}>
-              <h4 className="mb-2 font-semibold text-[#292326]">{label}</h4>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-[#82777A] border-b"><tr><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Sold</th><th className="py-2 pr-3">Orders</th><th className="py-2 pr-3">Last 30 days</th><th className="py-2 pr-3">Revenue</th><th className="py-2">Gross profit</th></tr></thead>
-                  <tbody>{rows.map((row) => <tr key={row.id} className="border-b border-[#EAE3DE]/60"><td className="py-2 pr-3">{row.name}</td><td className="py-2 pr-3">{row.units_sold}</td><td className="py-2 pr-3">{row.order_count}</td><td className="py-2 pr-3">{row.units_last_30_days}</td><td className="py-2 pr-3">₹{row.revenue.toLocaleString('en-IN')}</td><td className="py-2">{row.gross_profit === null ? '—' : `₹${row.gross_profit.toLocaleString('en-IN')}`}</td></tr>)}</tbody>
-                </table>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
       {/* Primary KPI Grid (Revenue, Orders, Books, Authors) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {/* Total Revenue */}
@@ -371,6 +346,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </div>
       )}
+
+      {analytics && !analyticsError && (
+        <section className="rounded-lg border border-[#EAE3DE] bg-white p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h3 className="font-serif font-bold text-lg text-[#292326]">Sales and gross profit</h3>
+            <p className="text-sm font-semibold text-[#651C32]">Gross profit: {analytics.gross_profit === null ? 'Not available yet' : `₹${analytics.gross_profit.toLocaleString('en-IN')}`}</p>
+          </div>
+          <p className="text-xs text-[#82777A]">Non-cancelled orders. Gross profit = charged price minus cost price at purchase. Sales frequency shows units sold in the last 30 days.</p>
+          {([
+            ['Books', analytics.book_sales],
+            ['Authors', analytics.author_sales],
+            ['Publishers', analytics.publisher_sales],
+          ] as const).map(([label, rows]) => (
+            <div key={label}>
+              <h4 className="mb-2 font-semibold text-[#292326]">{label}</h4>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="text-[#82777A] border-b"><tr><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Sold</th><th className="py-2 pr-3">Orders</th><th className="py-2 pr-3">Last 30 days</th><th className="py-2 pr-3">Revenue</th><th className="py-2">Gross profit</th></tr></thead>
+                  <tbody>{rows.map((row) => <tr key={row.id} className="border-b border-[#EAE3DE]/60"><td className="py-2 pr-3">{row.name}</td><td className="py-2 pr-3">{row.units_sold}</td><td className="py-2 pr-3">{row.order_count}</td><td className="py-2 pr-3">{row.units_last_30_days}</td><td className="py-2 pr-3">₹{row.revenue.toLocaleString('en-IN')}</td><td className="py-2">{row.gross_profit === null ? '—' : `₹${row.gross_profit.toLocaleString('en-IN')}`}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
 
       {/* Main Content Sections: 2-column layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8">

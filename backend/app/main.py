@@ -26,6 +26,7 @@ except ImportError:
 def run_safe_migrations():
     """Apply non-destructive schema migrations (e.g. adding columns to existing tables)."""
     additions = {
+        "site_settings": {"customer_theme": "VARCHAR(40) NOT NULL DEFAULT 'heritage'"},
         "users": {"phone": "VARCHAR(30)", "address": "TEXT", "city": "VARCHAR(120)",
                   "state": "VARCHAR(120)", "pincode": "VARCHAR(12)", "session_version": "INTEGER NOT NULL DEFAULT 0"},
         "activity_logs": {"user_id": "INTEGER", "user_name": "VARCHAR(255)", "ip_address": "VARCHAR(100)"},

@@ -429,6 +429,9 @@ export const api = {
   },
 
   // --- Settings ---
+  async updateTheme(customer_theme: string): Promise<SiteSettings> {
+    return fetchJSON<SiteSettings>(`${API_BASE}/settings/theme`, { method: 'PATCH', body: JSON.stringify({ customer_theme }) });
+  },
   async getSettings(): Promise<SiteSettings> {
     return fetchJSON<SiteSettings>(`${API_BASE}/settings`);
   },

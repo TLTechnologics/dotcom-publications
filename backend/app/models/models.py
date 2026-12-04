@@ -184,6 +184,7 @@ class SiteSettings(Base):
     __tablename__ = "site_settings"
 
     id = Column(Integer, primary_key=True, default=1)
+    customer_theme = Column(String(40), nullable=False, default="heritage", server_default="heritage")
     company_name = Column(String(255), default="Dotcom Publications")
     logo_url = Column(Text, nullable=True)
     description = Column(Text, default="")

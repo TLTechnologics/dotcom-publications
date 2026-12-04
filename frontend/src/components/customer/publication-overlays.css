@@ -28,12 +28,12 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  background: #f2ecdf;
-  border: 5px solid #733848;
+  background: var(--site-paper);
+  border: 5px solid var(--site-accent);
   border-radius: 4px;
   box-shadow:
-    2px 4px #ccbda4,
-    3px 6px #783b45,
+    2px 4px var(--site-rule),
+    3px 6px var(--site-accent),
     10px 25px 45px #38251d55;
   touch-action: pinch-zoom;
 }
@@ -87,7 +87,7 @@
   padding: 5px 10px;
   border: 1px solid var(--rule);
   border-radius: 999px;
-  background: #fffdf7;
+  background: var(--site-paper);
   color: var(--accent);
   font: inherit;
   cursor: pointer;
@@ -134,7 +134,7 @@
   position: absolute;
   inset: 0 0 0 50%;
   pointer-events: none;
-  background: #712e3c;
+  background: var(--site-accent);
   display: grid;
   place-items: center;
   transform-origin: left center;
@@ -165,7 +165,7 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: #f2ecdf;
+  background: var(--site-paper);
 }
 .tb-preview,
 .tb-mini-cart {
@@ -229,7 +229,7 @@
   background: var(--paper);
   color: var(--accent);
   border-radius: 50%;
-  border: 1px solid #aa9683;
+  border: 1px solid var(--site-rule);
   box-shadow: 0 3px 8px #38251d33;
 }
 .tb-cart {
@@ -244,11 +244,11 @@
   display: flex;
   flex-direction: column;
   padding: clamp(20px, 3vh, 32px) clamp(16px, 3vw, 38px) 14px;
-  border: 7px solid #937656;
+  border: 7px solid var(--site-muted);
   border-radius: 7px;
   background: var(--paper);
   box-shadow:
-    1px 4px #6c533e,
+    1px 4px var(--site-muted),
     6px 15px 33px #38251d55;
   animation: tb-clipboard-in 0.24s ease-out;
 }
@@ -260,9 +260,9 @@
 .tb-clip {
   width: 28%;
   height: 16px;
-  border: 1px solid #706b5f;
+  border: 1px solid var(--site-muted);
   border-radius: 3px;
-  background: linear-gradient(#8b887f, #ccc6b8 40%, #a6a093 70%, #898477);
+  background: linear-gradient(var(--site-muted), var(--site-rule) 40%, var(--site-rule) 70%, var(--site-muted));
   box-shadow: 0 3px 3px #584c3e38;
   position: absolute;
   left: 36%;
@@ -420,7 +420,7 @@
 .tb-overlay .tb-close {
   background: var(--accent);
   color: var(--paper);
-  border-color: #632334;
+  border-color: var(--site-accent);
 }
 .tb-overlay.leaving {
   animation: tb-foreground-out 0.15s ease-in both;

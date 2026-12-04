@@ -1,19 +1,19 @@
 .admin-workspace {
-  --admin-paper: #faf7f2;
-  --admin-surface: #fffefa;
-  --admin-surface-soft: #f7f0df;
-  --admin-ink: #1b1714;
-  --admin-muted: #5f6f5c;
-  --admin-sage: #b9c4b4;
-  --admin-rule: #e2dccd;
-  --admin-burgundy: #6b1d2a;
-  --admin-burgundy-deep: #4c1520;
-  --admin-crimson: #c8102e;
-  --admin-gold: #c9962b;
-  --admin-green: #2f6b4f;
+  --admin-paper: #f3f5fa;
+  --admin-surface: #ffffff;
+  --admin-surface-soft: #edf0fb;
+  --admin-ink: #253047;
+  --admin-muted: #6b778d;
+  --admin-sage: #c5cae9;
+  --admin-rule: #e4e8f0;
+  --admin-burgundy: #4657b5;
+  --admin-burgundy-deep: #344397;
+  --admin-crimson: #d64045;
+  --admin-gold: #e6a23c;
+  --admin-green: #27846d;
   background-color: var(--admin-paper) !important;
   color: var(--admin-ink) !important;
-  font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif !important;
+  font-family: 'Roboto', 'Segoe UI', system-ui, sans-serif !important;
 }
 
 .admin-shell {
@@ -32,8 +32,7 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
-  background-image: radial-gradient(ellipse 58% 38% at 100% 0%, rgba(201, 150, 43, 0.13), transparent 70%), radial-gradient(ellipse 55% 45% at 0% 78%, rgba(107, 29, 42, 0.055), transparent 72%);
-  background-attachment: fixed;
+  background-image: none;
 }
 
 .admin-workspace h1,
@@ -42,7 +41,7 @@
 .admin-workspace h4,
 .admin-workspace .font-serif {
   color: var(--admin-ink);
-  font-family: 'Fraunces', Georgia, 'Times New Roman', serif !important;
+  font-family: 'Roboto', 'Segoe UI', sans-serif !important;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -52,7 +51,7 @@
 .admin-workspace input,
 .admin-workspace select,
 .admin-workspace textarea {
-  font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif !important;
+  font-family: 'Roboto', 'Segoe UI', system-ui, sans-serif !important;
 }
 
 .admin-workspace .uppercase {
@@ -198,40 +197,40 @@
   outline-color: var(--admin-gold);
 }
 
-.admin-workspace aside {
+.admin-workspace .admin-navigation {
   background-color: var(--admin-surface) !important;
   border-color: var(--admin-rule) !important;
 }
 
-.admin-shell aside {
+.admin-shell .admin-navigation {
   height: 100%;
   position: sticky;
   top: 0;
 }
 
-.admin-workspace aside > div:first-child,
-.admin-workspace aside > div:last-child {
+.admin-workspace .admin-navigation > div:first-child,
+.admin-workspace .admin-navigation > div:last-child {
   border-color: var(--admin-rule) !important;
 }
 
-.admin-workspace aside .group > div:nth-child(2) p.text-white,
-.admin-workspace aside .group > button.text-white\/70 {
+.admin-workspace .admin-navigation .group > div:nth-child(2) p.text-white,
+.admin-workspace .admin-navigation .group > button.text-white\/70 {
   color: var(--admin-ink) !important;
 }
 
-.admin-workspace aside .group > div:nth-child(2) [class~="text-[#F6E7A8]/80"] {
+.admin-workspace .admin-navigation .group > div:nth-child(2) [class~="text-[#F6E7A8]/80"] {
   color: var(--admin-muted) !important;
 }
 
-.admin-workspace aside .group:hover > div:nth-child(2) p.text-white {
+.admin-workspace .admin-navigation .group:hover > div:nth-child(2) p.text-white {
   color: #fff !important;
 }
 
-.admin-workspace aside .group:hover > div:nth-child(2) [class~="text-[#F6E7A8]/80"] {
+.admin-workspace .admin-navigation .group:hover > div:nth-child(2) [class~="text-[#F6E7A8]/80"] {
   color: #eadab1 !important;
 }
 
-.admin-workspace aside .group:hover > button.text-white\/70 {
+.admin-workspace .admin-navigation .group:hover > button.text-white\/70 {
   color: #eadab1 !important;
 }
 
@@ -240,3 +239,27 @@
   border-color: var(--admin-rule) !important;
   box-shadow: none !important;
 }
+
+/* Material surfaces and navigation, shared by every administration screen. */
+.admin-workspace :is([class~="bg-[#FFF6D9]"],[class~="bg-[#FFF6D9]/50"],[class~="bg-[#FAF2BA]"],[class~="bg-[#F6E7A8]"]) { background-color:#edf0fb !important; }
+.admin-workspace [class~="bg-white"][class*="rounded-"] { border-color:transparent !important; box-shadow:0 2px 8px #2530470b !important; }
+.admin-workspace .admin-navigation { background:#2b3043 !important; color:#e7eaf6 !important; border:0 !important; }
+.admin-workspace .admin-navigation :is(h1,h2,h3,p,span,svg) { color:inherit !important; }
+.admin-workspace .admin-navigation > div:first-child { background:#252a3b; border-color:#ffffff12 !important; }
+.admin-workspace .admin-navigation nav > div { color:#9ba7c1 !important; font-size:11px; padding-top:8px; }
+.admin-workspace .admin-navigation nav button { color:#bac4d9 !important; border-radius:7px; font-size:13px; min-height:46px; margin-bottom:3px; }
+.admin-workspace .admin-navigation nav button:hover { background:#ffffff0d !important; color:white !important; }
+.admin-workspace .admin-navigation nav button[aria-current="page"] { background:#5365c5 !important; color:white !important; box-shadow:0 3px 8px #151a2e35; }
+.admin-workspace .admin-navigation nav button span[class*="bg-"] { background:#ffffff15 !important; color:inherit !important; }
+.admin-workspace .admin-navigation > div:last-child { border-color:#ffffff15 !important; color:#d7ddef !important; }
+.admin-workspace > div > header { box-shadow:0 2px 8px #26324708 !important; border-color:#e8ecf2 !important; }
+.admin-workspace h1 { font-size:26px; font-weight:500; letter-spacing:-.02em; }
+.admin-workspace .admin-navigation h1 { font-size:14px; letter-spacing:0; }
+.admin-workspace :is(h2,h3,h4) { font-weight:500; }
+.admin-workspace main { max-width:1600px; }
+.admin-workspace :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { border-radius:5px; border-color:#cdd4e1 !important; box-shadow:none; }
+.admin-workspace :is(input,select,textarea):focus { border-color:#5365c5 !important; --tw-ring-color:#5365c530 !important; }
+.admin-workspace main button[class*="bg-[#651C32]"] { box-shadow:0 2px 5px #3949ab30; border-radius:5px; }
+.admin-workspace table th { color:#66738b; font-weight:500; background:#f7f9fc; }
+.admin-workspace table td { padding-top:15px; padding-bottom:15px; }
+.admin-workspace :is(button,a):focus-visible { outline:2px solid #7986cb; outline-offset:3px; }
